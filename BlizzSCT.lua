@@ -173,6 +173,7 @@ local KILL_SOUND_OPTIONS = {
 	-- BUNDLED SOUNDS (from Sounds folder)
 	-- =========================================================================
 	{ name = "Shotgun",                   sound = SOUND_PATH .. "Shotgun.ogg" },
+	{ name = "Heavy Sniper Shot",         sound = SOUND_PATH .. "heavy-sniper-shot.mp3" },
 	{ name = "Air Horn",                  sound = SOUND_PATH .. "AirHorn.ogg" },
 	{ name = "Blast",                     sound = SOUND_PATH .. "Blast.ogg" },
 	{ name = "Batman Punch",              sound = SOUND_PATH .. "BatmanPunch.ogg" },
