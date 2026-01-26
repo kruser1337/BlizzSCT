@@ -1,4 +1,4 @@
-## Interface: 30404, 30405, 30500
+## Interface: 30403, 30404, 30405
 ## Version: @project-version@
 ## Title: BlizzSCT
 ## Author: YourName
