@@ -334,6 +334,7 @@ local guidToNameplate = {}
 local textPool = {}
 local liveTexts = {}
 local alternator = 1
+local lastTargetGUID = nil -- Track the target GUID for kill sound checks
 
 -----------------------
 -- HELPERS --
@@ -655,6 +656,11 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 	local cfg = SCT.db.global
 	if not cfg.enabled then return end
 	
+	-- Update target GUID when we deal damage (ensures we have current target)
+	if string_find(evt, "_DAMAGE") and srcGUID == playerID then
+		lastTargetGUID = UnitGUID("target")
+	end
+	
 	-- Midnight 12.0+: Bail out if core values are secrets we can't access
 	if not IsValueAccessible(srcGUID) or not IsValueAccessible(dstGUID) or not IsValueAccessible(evt) then
 		return
@@ -764,19 +770,16 @@ local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _,
 			end
 		end
 		
-		-- Only play sound if it's our kill AND the target is the current target
-		-- Check target GUID directly as primary method (more reliable)
-		if isOurKill and dstGUID then
-			local targetGUID = UnitGUID("target")
-			if targetGUID and targetGUID == dstGUID then
-				-- Cooldown to prevent rapid sound spam
-				local now = GetTime()
-				if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
-				lastKillTime = now
-				
-				-- Play the selected kill sound
-				PlayKillSound(cfg.killSoundChoice)
-			end
+		-- Only play sound if it's our kill AND the target was our target
+		-- Check against stored target GUID (more reliable than checking at death time)
+		if isOurKill and dstGUID and lastTargetGUID and dstGUID == lastTargetGUID then
+			-- Cooldown to prevent rapid sound spam
+			local now = GetTime()
+			if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
+			lastKillTime = now
+			
+			-- Play the selected kill sound
+			PlayKillSound(cfg.killSoundChoice)
 		end
 	end
 end
@@ -810,8 +813,12 @@ function SCT:PARTY_KILL(unitTarget)
 	-- The PARTY_KILL event fires when we or party members kill something
 	-- unitTarget is the unit that died
 	
-	-- Only play sound if the dying unit is the target
-	if not unitTarget or not UnitIsUnit(unitTarget, "target") then return end
+	-- Get the GUID of the dying unit
+	local deadGUID = unitTarget and UnitGUID(unitTarget)
+	if not deadGUID then return end
+	
+	-- Only play sound if the dying unit was our target (check stored target GUID)
+	if not lastTargetGUID or deadGUID ~= lastTargetGUID then return end
 	
 	-- Cooldown to prevent rapid sound spam
 	local now = GetTime()
@@ -827,18 +834,16 @@ function SCT:UNIT_DIED(unitToken)
 	local cfg = self.db and self.db.global
 	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
 	
-	-- Only play sound if the dying unit is the target
 	if not unitToken then return end
 	
-	-- Check if unitToken is "target" or if the unit is the target
-	local isTarget = (unitToken == "target") or UnitIsUnit(unitToken, "target")
-	if not isTarget then return end
-	
-	-- Check if we were tracking this unit (means we were in combat with it)
+	-- Get the GUID of the dying unit
 	local guid = UnitGUID(unitToken)
 	if not guid then return end
 	
-	-- Only trigger if we had a nameplate for this unit (we were in combat)
+	-- Only play sound if the dying unit was our target (check stored target GUID)
+	if not lastTargetGUID or guid ~= lastTargetGUID then return end
+	
+	-- Check if we were tracking this unit (means we were in combat with it)
 	if not guidToNameplate[guid] then return end
 	
 	-- Cooldown to prevent rapid sound spam
@@ -1058,6 +1063,11 @@ function SCT:ADDON_RESTRICTION_STATE_CHANGED()
 	self:UpdateContentState()
 end
 
+function SCT:PLAYER_TARGET_CHANGED()
+	-- Update the tracked target GUID when target changes
+	lastTargetGUID = UnitGUID("target")
+end
+
 -----------------------
 -- INIT --
 -----------------------
@@ -1072,6 +1082,7 @@ function SCT:OnEnable()
 	playerID = UnitGUID("player")
 	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+	self:RegisterEvent("PLAYER_TARGET_CHANGED")
 	
 	-- Midnight content detection events
 	if isMidnight then
