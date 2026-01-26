@@ -22,3 +22,8 @@ jobs:
         env:
           CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
+        # The packager will automatically:
+        # - Read CurseForge project ID from TOC file (X-Curse-Project-ID: 1438384)
+        # - Package the addon
+        # - Upload to CurseForge if CF_API_KEY is set
+        # - Create GitHub release if GITHUB_TOKEN has write permissions
