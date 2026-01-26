@@ -904,6 +904,39 @@ function SCT:SetBlizzardSCT(enabled)
 	end
 end
 
+-- Setup all CVars to prevent double SCT (disable Blizzard's SCT)
+function SCT:SetupCVarsForBlizzSCT()
+	if not SetCVar then return end
+	
+	local cvarList = {
+		"floatingCombatTextCombatDamage",
+		"floatingCombatTextCombatHealing",
+		"floatingCombatTextPetMeleeDamage",
+		"floatingCombatTextPetSpellDamage",
+		"floatingCombatTextCombatLogPeriodicSpells",
+	}
+	
+	-- Disable all Blizzard floating combat text options
+	-- Use pcall to safely handle CVars that may not exist in all WoW versions
+	for _, cvar in ipairs(cvarList) do
+		pcall(function()
+			if GetCVar(cvar) ~= nil then
+				SetCVar(cvar, "0")
+			end
+		end)
+	end
+	
+	-- Ensure enemy nameplates are enabled (required for BlizzSCT)
+	pcall(function()
+		if GetCVar("nameplateShowEnemies") ~= "1" then
+			SetCVar("nameplateShowEnemies", "1")
+		end
+	end)
+	
+	self:Print("|cFF00FF00CVars configured!|r Blizzard's Floating Combat Text has been disabled to prevent double numbers.")
+	self:Print("|cFF69CCF0Enemy nameplates enabled.|r BlizzSCT is ready to use!")
+end
+
 function SCT:RegisterCombatLog()
 	if combatLogRegistered then return end
 	
@@ -1264,6 +1297,17 @@ function SCT:CreateOptionsPanel()
 				name = "|cFFAAAAAA" .. (isMidnight 
 					and "In WoW Midnight, combat log access is restricted. Enable Blizzard's built-in SCT below as an alternative."
 					or "BlizzSCT requires enemy nameplates to be visible. Use the buttons below to configure your game settings.") .. "|r\n",
+			},
+			setupCVarsButton = {
+				order = 62.5, type = "execute", width = "full",
+				name = "|cFF00FF00✓ Setup CVars (Disable Double SCT)|r",
+				desc = "Automatically configure all CVars to prevent Blizzard's Floating Combat Text from showing duplicate numbers. This will:\n" ..
+					"- Disable Blizzard's Floating Combat Text (damage & healing)\n" ..
+					"- Disable pet damage text\n" ..
+					"- Enable enemy nameplates (required for BlizzSCT)",
+				func = function()
+					self:SetupCVarsForBlizzSCT()
+				end,
 			},
 			nameplatesToggle = {
 				order = 63, type = "toggle", width = "full",
