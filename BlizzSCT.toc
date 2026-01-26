@@ -1,0 +1,11 @@
+## Interface: 20505, 110105, 110107, 110200, 110205, 120000, 120005, 120100, 120105
+## Version: 1.2.1
+## Title: BlizzSCT
+## Author: YourName
+## SavedVariables: BlizzSCTDB
+## Notes: Elegant floating combat numbers on nameplates. |cFFFF6600Note: Limited functionality in Midnight due to API restrictions.|r
+## IconTexture: Interface\AddOns\BlizzSCT\Textures\Logo
+## OptionalDeps: Ace3, LibEasing, LibSharedMedia-3.0
+
+embeds.xml
+BlizzSCT.lua

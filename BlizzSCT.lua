@@ -1,0 +1,1386 @@
+--[[
+	BlizzSCT - Scrolling Combat Text
+	Smooth animated damage numbers on nameplates
+]]--
+
+local ADDON_ID = "BlizzSCT"
+
+-----------------------
+-- LIBRARIES --
+-----------------------
+local AceCore = LibStub("AceAddon-3.0")
+local EaseLib = LibStub("LibEasing-1.0")
+local MediaLib = LibStub("LibSharedMedia-3.0")
+
+local SCT = AceCore:NewAddon(ADDON_ID, "AceConsole-3.0", "AceEvent-3.0")
+SCT.mainFrame = CreateFrame("Frame", nil, UIParent)
+
+-- Handle combat log events on our own frame to avoid AceEvent protection issues
+SCT.mainFrame:SetScript("OnEvent", function(self, event, ...)
+	if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+		SCT:COMBAT_LOG_EVENT_UNFILTERED()
+	elseif event == "PARTY_KILL" then
+		-- New Midnight event - use for kill sound
+		SCT:PARTY_KILL(...)
+	elseif event == "UNIT_DIED" then
+		-- New Midnight event - use for kill sound  
+		SCT:UNIT_DIED(...)
+	end
+end)
+
+-----------------------
+-- MIDNIGHT CHECK --
+-----------------------
+local isMidnight = select(4, GetBuildInfo()) >= 120000
+local midnightWarningShown = false
+local hasCombatTextAPI = C_CombatText and C_CombatText.GetCurrentEventInfo
+
+-----------------------
+-- CONTENT STATE --
+-----------------------
+local isContentBlocked = false
+local lastContentState = nil
+local combatLogRegistered = false
+
+-----------------------
+-- UPVALUES --
+-----------------------
+local pairs = pairs
+local type = type
+local tostring = tostring
+local math_random = math.random
+local math_max = math.max
+local math_min = math.min
+local math_floor = math.floor
+local math_sin = math.sin
+local math_cos = math.cos
+local math_pi = math.pi
+local string_format = string.format
+local string_find = string.find
+local string_sub = string.sub
+local table_insert = table.insert
+local table_remove = table.remove
+local bit_band = bit.band
+local GetTime = GetTime
+local UnitGUID = UnitGUID
+local CreateFrame = CreateFrame
+
+-----------------------
+-- COMPATIBILITY --
+-----------------------
+local function GetIcon(spellID)
+	if C_Spell and C_Spell.GetSpellTexture then
+		return C_Spell.GetSpellTexture(spellID)
+	elseif GetSpellTexture then
+		return GetSpellTexture(spellID)
+	elseif GetSpellInfo and type(spellID) == "number" then
+		local _, _, icon = GetSpellInfo(spellID)
+		return icon
+	end
+	return nil
+end
+
+local DMG_PHYSICAL = SCHOOL_MASK_PHYSICAL or 0x1
+local DMG_HOLY = SCHOOL_MASK_HOLY or 0x2
+local DMG_FIRE = SCHOOL_MASK_FIRE or 0x4
+local DMG_NATURE = SCHOOL_MASK_NATURE or 0x8
+local DMG_FROST = SCHOOL_MASK_FROST or 0x10
+local DMG_SHADOW = SCHOOL_MASK_SHADOW or 0x20
+local DMG_ARCANE = SCHOOL_MASK_ARCANE or 0x40
+
+local UNIT_GUARDIAN = COMBATLOG_OBJECT_TYPE_GUARDIAN or 0x2000
+local UNIT_PET = COMBATLOG_OBJECT_TYPE_PET or 0x1000
+local UNIT_MINE = COMBATLOG_OBJECT_AFFILIATION_MINE or 0x1
+
+if not C_Timer then
+	C_Timer = {}
+	local host = CreateFrame("Frame")
+	local queue = {}
+	host:SetScript("OnUpdate", function()
+		local now = GetTime()
+		for h, d in pairs(queue) do
+			if now >= d.when then
+				queue[h] = nil
+				d.cb()
+			end
+		end
+	end)
+	function C_Timer.NewTimer(delay, callback)
+		local h = { when = GetTime() + delay, cb = callback }
+		queue[h] = h
+		h.Cancel = function() queue[h] = nil end
+		return h
+	end
+	function C_Timer.After(delay, callback) C_Timer.NewTimer(delay, callback) end
+end
+
+-----------------------
+-- COLORS --
+-----------------------
+local DamageColors = {
+	[DMG_PHYSICAL] = "FFFF00",
+	[DMG_HOLY] = "FFE680",
+	[DMG_FIRE] = "FF8000",
+	[DMG_NATURE] = "4DFF4D",
+	[DMG_FROST] = "80FFFF",
+	[DMG_SHADOW] = "8080FF",
+	[DMG_ARCANE] = "FF80FF",
+	["melee"] = "FFFFFF",
+	["pet"] = "CC8400",
+}
+
+local AvoidText = {
+	ABSORB = "Absorbed", BLOCK = "Blocked", DEFLECT = "Deflected",
+	DODGE = "Dodged", EVADE = "Evaded", IMMUNE = "Immune",
+	MISS = "Missed", PARRY = "Parried", REFLECT = "Reflected", RESIST = "Resisted",
+}
+
+-----------------------
+-- DEFAULTS --
+-----------------------
+local Defaults = {
+	global = {
+		enabled = true,
+		textSize = 22,
+		textFont = "Friz Quadrata TT",
+		textOutline = "OUTLINE",
+		displayIcon = true,
+		iconScale = 1.0,
+		useSchoolColor = true,
+		fallbackColor = "FFFF00",
+		critMultiplier = 1.4,
+		style = "fountain",
+		duration = 1.0,
+		selfDamage = false,
+		posX = 0,
+		posY = 0,
+		xSpacing = 1.0,
+		autoSwitch = true,
+		truncateNumbers = true,
+		killSoundEnabled = false,
+		killSoundChoice = 1,  -- Details: Big Gunshot (the "Pikaboo" sound)
+	}
+}
+
+-----------------------
+-- KILL SOUNDS --
+-----------------------
+-- All sounds use WoW built-in sound kit IDs (guaranteed to work, no external files needed)
+-- Sound Kit IDs are from https://www.wowhead.com/sounds
+local KILL_SOUND_OPTIONS = {
+	-- =========================================================================
+	-- COMBAT & ACTION SOUNDS
+	-- =========================================================================
+	{ name = "Gunshot (Rifle)",           sound = 12471 },   -- Rifle shot
+	{ name = "Gunshot (Blunderbuss)",     sound = 12472 },   -- Blunderbuss
+	{ name = "Cannon Blast",              sound = 12473 },   -- Cannon fire
+	{ name = "Bomb Explosion",            sound = 8680 },    -- Explosion
+	{ name = "Thunder Clap",              sound = 6942 },    -- Thunder
+	{ name = "Arcane Explosion",          sound = 8867 },    -- Arcane blast
+	{ name = "Fire Blast",                sound = 6349 },    -- Fire
+	{ name = "Frost Nova",                sound = 6747 },    -- Frost
+	{ name = "Shadow Bolt",               sound = 6360 },    -- Shadow
+	{ name = "Holy Smite",                sound = 6063 },    -- Holy
+	{ name = "Blade Slash",               sound = 556 },     -- Sword swing
+	{ name = "Heavy Hit",                 sound = 1306 },    -- Impact
+	{ name = "Critical Strike",           sound = 1284 },    -- Crit hit
+	{ name = "Killing Blow",              sound = 11466 },   -- Kill strike
+	
+	-- =========================================================================
+	-- INTERFACE & ALERTS
+	-- =========================================================================
+	{ name = "Raid Warning",              sound = 8959 },    -- Standard raid warning
+	{ name = "Ready Check",               sound = 8960 },    -- Ready check
+	{ name = "PvP Flag Captured",         sound = 8174 },    -- Flag capture
+	{ name = "PvP Victory",               sound = 8454 },    -- Victory fanfare
+	{ name = "Quest Complete",            sound = 878 },     -- Quest done
+	{ name = "Level Up",                  sound = 888 },     -- Level up
+	{ name = "Achievement",               sound = 12891 },   -- Achievement earned
+	{ name = "Loot Coin",                 sound = 120 },     -- Money loot
+	{ name = "Loot Epic",                 sound = 10083 },   -- Epic item loot
+	{ name = "Loot Legendary",            sound = 134337 },  -- Legendary loot
+	{ name = "Map Ping",                  sound = 6595 },    -- Map ping
+	{ name = "Error",                     sound = 847 },     -- UI error
+	
+	-- =========================================================================
+	-- BELLS & HORNS
+	-- =========================================================================
+	{ name = "Bell Toll (Alliance)",      sound = 7097 },    -- Alliance bell
+	{ name = "Bell Toll (Horde)",         sound = 6601 },    -- Horde bell
+	{ name = "War Horn",                  sound = 8574 },    -- War horn
+	{ name = "Dwarf Horn",                sound = 6665 },    -- Dwarf horn
+	{ name = "Tauren Horn",               sound = 7294 },    -- Tauren war horn
+	{ name = "Gong (Large)",              sound = 6856 },    -- Large gong
+	{ name = "Gong (Small)",              sound = 6857 },    -- Small gong
+	{ name = "Temple Bell",               sound = 7110 },    -- Temple bell
+	
+	-- =========================================================================
+	-- CREATURE SOUNDS
+	-- =========================================================================
+	{ name = "Dragon Roar",               sound = 12496 },   -- Dragon roar
+	{ name = "Wolf Howl",                 sound = 1318 },    -- Wolf howl
+	{ name = "Cat Growl",                 sound = 2197 },    -- Cat growl
+	{ name = "Bear Roar",                 sound = 6837 },    -- Bear roar
+	{ name = "Raptor Screech",            sound = 6340 },    -- Raptor screech
+	{ name = "Undead Scream",             sound = 3419 },    -- Ghoul scream
+	{ name = "Demon Growl",               sound = 11804 },   -- Demon growl
+	{ name = "Orc War Cry",               sound = 6095 },    -- Orc battle cry
+	{ name = "Human Cheer",               sound = 7847 },    -- Human cheer
+	
+	-- =========================================================================
+	-- MECHANICAL & MAGIC
+	-- =========================================================================
+	{ name = "Magic Burst",               sound = 6607 },    -- Magic burst
+	{ name = "Power Up",                  sound = 3335 },    -- Power up
+	{ name = "Power Down",                sound = 3337 },    -- Power down
+	{ name = "Teleport",                  sound = 3520 },    -- Teleport
+	{ name = "Dispel",                    sound = 1953 },    -- Dispel magic
+	{ name = "Stealth",                   sound = 3332 },    -- Stealth sound
+	{ name = "Unstick",                   sound = 6476 },    -- Un-stealth
+	{ name = "Mechanical Whir",           sound = 1300 },    -- Mechanical sound
+	{ name = "Goblin Device",             sound = 6540 },    -- Goblin machine
+	{ name = "Gnome Gadget",              sound = 1097 },    -- Gnome gadget
+	
+	-- =========================================================================
+	-- ENVIRONMENTAL
+	-- =========================================================================
+	{ name = "Thunder Storm",             sound = 12472 },   -- Storm thunder
+	{ name = "Water Splash",              sound = 1722 },    -- Water splash
+	{ name = "Fire Crackle",              sound = 4258 },    -- Fire crackling
+	{ name = "Wind Gust",                 sound = 4610 },    -- Wind sound
+	{ name = "Rock Fall",                 sound = 3333 },    -- Rock crumbling
+}
+
+-- Helper function to play a kill sound by index
+local function PlayKillSound(soundIndex)
+	if not soundIndex or soundIndex < 1 or soundIndex > #KILL_SOUND_OPTIONS then
+		soundIndex = 1
+	end
+	
+	local soundData = KILL_SOUND_OPTIONS[soundIndex]
+	if soundData and soundData.sound then
+		-- All sounds are now WoW built-in sound kit IDs
+		PlaySound(soundData.sound, "SFX")
+	else
+		-- Fallback to raid warning
+		PlaySound(8959, "SFX")
+	end
+end
+
+-- Build dropdown values table
+local KillSoundLabels = {}
+for i, soundData in ipairs(KILL_SOUND_OPTIONS) do
+	KillSoundLabels[i] = soundData.name
+end
+
+-----------------------
+-- STATE --
+-----------------------
+local playerID
+local nameplateToGUID = {}
+local guidToNameplate = {}
+local textPool = {}
+local liveTexts = {}
+local alternator = 1
+
+-----------------------
+-- HELPERS --
+-----------------------
+local function HexFromRGB(r, g, b)
+	return string_format("%02X%02X%02X", r * 255, g * 255, b * 255)
+end
+
+local function RGBFromHex(hex)
+	return tonumber(string_sub(hex, 1, 2), 16) / 255,
+	       tonumber(string_sub(hex, 3, 4), 16) / 255,
+	       tonumber(string_sub(hex, 5, 6), 16) / 255, 1
+end
+
+local function FormatNumber(n)
+	-- Midnight 12.0+: If value is a secret, we can still use string.format or 
+	-- Blizzard's AbbreviateLargeNumbers which accepts secret values
+	local isSecret = issecretvalue and issecretvalue(n)
+	
+	-- Check if truncation is enabled (default to true if setting doesn't exist)
+	local shouldTruncate = true
+	if SCT.db and SCT.db.global then
+		-- Explicitly check for false, since nil should default to true
+		if SCT.db.global.truncateNumbers == false then
+			shouldTruncate = false
+		end
+	end
+	
+	if shouldTruncate then
+		-- Midnight 12.0+: Use built-in abbreviation function (works with secrets)
+		if AbbreviateLargeNumbers then
+			return AbbreviateLargeNumbers(n)
+		end
+		
+		-- For secret values we can't do arithmetic, so just format as-is
+		if isSecret then
+			-- string.format works with secrets in Midnight
+			return string_format("%s", n)
+		end
+		
+		-- Format: 1000 = 1.0k, 1200 = 1.2k, 15000 = 15.0k, 1500000 = 1.5m
+		if n >= 1000000 then
+			return string_format("%.1fm", n / 1000000)
+		elseif n >= 1000 then
+			return string_format("%.1fk", n / 1000)
+		end
+	end
+	
+	-- For secrets without truncation, just format directly
+	if isSecret then
+		return string_format("%s", n)
+	end
+	
+	return tostring(n)
+end
+
+local function GetFontPath()
+	local p = MediaLib:Fetch("font", SCT.db.global.textFont)
+	return p or "Fonts\\FRIZQT__.TTF"
+end
+
+-----------------------
+-- TEXT POOL --
+-----------------------
+local textCounter = 0
+
+local function GetText()
+	local obj
+	if #textPool > 0 then
+		obj = table_remove(textPool)
+	else
+		textCounter = textCounter + 1
+		local frame = CreateFrame("Frame", nil, UIParent)
+		frame:SetFrameStrata("HIGH")
+		frame:SetFrameLevel(textCounter)
+		obj = frame:CreateFontString(nil, "OVERLAY")
+		obj:SetParent(frame)
+		obj.frame = frame
+	end
+	obj:SetFont(GetFontPath(), 16, SCT.db.global.textOutline)
+	obj:SetAlpha(1)
+	obj:SetText("")
+	obj:Show()
+	return obj
+end
+
+local function RecycleText(obj)
+	obj:SetAlpha(0)
+	obj:Hide()
+	obj:ClearAllPoints()
+	obj.progress = nil
+	obj.totalTime = nil
+	obj.animType = nil
+	obj.target = nil
+	obj.curveX = nil
+	obj.curveTop = nil
+	obj.curveBottom = nil
+	obj.dropX = nil
+	obj.dropY = nil
+	obj.dropDist = nil
+	obj.height = nil
+	obj.critical = nil
+	obj.randX = nil
+	obj.randY = nil
+	obj.diagDir = nil
+	obj.spiralStart = nil
+	if obj.iconTex then
+		obj.iconTex:Hide()
+		obj.iconTex:ClearAllPoints()
+	end
+	liveTexts[obj] = nil
+	table_insert(textPool, obj)
+end
+
+-----------------------
+-- MOVEMENT --
+-----------------------
+local MOVE_DISTANCE = 75
+local CURVE_X_MIN, CURVE_X_MAX = 50, 150
+local CURVE_TOP_MIN, CURVE_TOP_MAX = 10, 50
+local CURVE_BOT_MIN, CURVE_BOT_MAX = 10, 50
+local DROP_X_RANGE = 75
+local DROP_Y_MIN, DROP_Y_MAX = 50, 100
+local DIAGONAL_DIST = 80
+local SHAKE_INTENSITY = 8
+local SHAKE_FREQ = 25
+local SPIRAL_RADIUS = 60
+local SPIRAL_ROTATIONS = 1.5
+
+local function LinearMove(pct, dist)
+	return 0, EaseLib.InQuad(pct, 0, dist, 1)
+end
+
+local function CurvedMove(pct, xDist, top, bot)
+	local x = pct * xDist
+	local a = 4 * top - 2 * bot
+	local b = 4 * top - bot
+	local y = -a * pct * pct + b * pct
+	return x, y
+end
+
+local function UpdateLoop()
+	local now = GetTime()
+	local hasActive = false
+	local cfg = SCT.db.global
+	local posX, posY = cfg.posX, cfg.posY
+	
+	for obj in pairs(liveTexts) do
+		hasActive = true
+		local pct = (now - obj.startAt) / obj.totalTime
+		if pct >= 1 then
+			RecycleText(obj)
+		else
+			local dx, dy = 0, 0
+			local animType = obj.animType
+			if animType == "rise" then
+				dx, dy = LinearMove(pct, MOVE_DISTANCE)
+			elseif animType == "fall" then
+				dx, dy = LinearMove(pct, -MOVE_DISTANCE)
+			elseif animType == "fountain" then
+				dx, dy = CurvedMove(pct, obj.curveX, obj.curveTop, obj.curveBottom)
+			elseif animType == "rain" then
+				_, dy = LinearMove(pct, -obj.dropDist)
+				dx = obj.dropX
+				dy = dy + obj.dropY
+			elseif animType == "diagonal" then
+				-- Move diagonally upward (alternating left/right)
+				local dist = EaseLib.OutQuad(pct, 0, DIAGONAL_DIST, 1)
+				dx = obj.diagDir * dist * 0.7
+				dy = dist
+			elseif animType == "shake" then
+				-- Shake/vibrate in place while rising slightly
+				local shake = (1 - pct) * SHAKE_INTENSITY
+				dx = math_sin(pct * SHAKE_FREQ) * shake
+				dy = EaseLib.OutQuad(pct, 0, 20, 1) + math_cos(pct * SHAKE_FREQ * 1.3) * shake * 0.5
+			elseif animType == "spiral" then
+				-- Spiral outward in a circular motion
+				local angle = pct * math_pi * 2 * SPIRAL_ROTATIONS + obj.spiralStart
+				local radius = EaseLib.OutQuad(pct, 0, SPIRAL_RADIUS, 1)
+				dx = math_cos(angle) * radius
+				dy = math_sin(angle) * radius + (pct * 30) -- slight upward drift
+			end
+			local alpha = EaseLib.InExpo(pct, 1, -1, 1)
+			alpha = math_max(0, math_min(1, alpha))
+			obj:SetAlpha(alpha)
+			local target = obj.target
+			if target and target:IsShown() then
+				obj:SetPoint("CENTER", target, "CENTER",
+					posX + dx + (obj.randX or 0),
+					posY + dy + (obj.randY or 0))
+			else
+				RecycleText(obj)
+			end
+		end
+	end
+	if not hasActive then
+		SCT.mainFrame:SetScript("OnUpdate", nil)
+	end
+end
+
+local function StartAnimation(obj, anchor, time, anim)
+	obj.animType = anim or "fountain"
+	obj.totalTime = time
+	obj.startAt = GetTime()
+	obj.target = anchor == "player" and UIParent or anchor
+	obj.randX = math_random(-10, 10)
+	obj.randY = math_random(-5, 5)
+
+	if anim == "rise" or anim == "fall" then
+		-- simple vertical
+	elseif anim == "fountain" then
+		obj.curveTop = math_random(CURVE_TOP_MIN, CURVE_TOP_MAX)
+		obj.curveBottom = -math_random(CURVE_BOT_MIN, CURVE_BOT_MAX)
+		local spacing = SCT.db.global.xSpacing or 1.0
+		obj.curveX = alternator * math_random(CURVE_X_MIN, CURVE_X_MAX) * spacing
+		alternator = -alternator
+	elseif anim == "rain" then
+		obj.dropDist = math_random(DROP_Y_MIN, DROP_Y_MAX)
+		obj.dropX = math_random(-DROP_X_RANGE, DROP_X_RANGE)
+		obj.dropY = -math_random(5, 15)
+	elseif anim == "diagonal" then
+		obj.diagDir = alternator
+		alternator = -alternator
+	elseif anim == "shake" then
+		-- no special init needed, uses time-based calculation
+	elseif anim == "spiral" then
+		obj.spiralStart = math_random() * math_pi * 2 -- random starting angle
+	end
+
+	liveTexts[obj] = true
+	if not SCT.mainFrame:GetScript("OnUpdate") then
+		SCT.mainFrame:SetScript("OnUpdate", UpdateLoop)
+	end
+end
+
+-----------------------
+-- RENDERING --
+-----------------------
+local function ApplyColor(text, school, crit)
+	local hex
+	if crit then
+		hex = "FF4444"
+	elseif SCT.db.global.useSchoolColor and school and DamageColors[school] then
+		hex = DamageColors[school]
+	else
+		hex = SCT.db.global.fallbackColor
+	end
+	return "|cFF" .. hex .. text .. "|r"
+end
+
+local function RenderNumber(plate, value, school, crit, spell, isAvoid)
+	local cfg = SCT.db.global
+	local anchor = plate
+	if plate == "player" then anchor = UIParent end
+	if not anchor then return end
+
+	local obj = GetText()
+	local size = cfg.textSize
+	if crit and not isAvoid then
+		size = size * cfg.critMultiplier
+	end
+	size = math_max(8, size)
+
+	local output
+	if isAvoid then
+		output = ApplyColor(value, nil, false)
+	else
+		output = ApplyColor(FormatNumber(value), school, crit)
+	end
+
+	obj:SetFont(GetFontPath(), size, cfg.textOutline)
+	obj:SetText(output)
+	obj.height = obj:GetStringHeight()
+	if obj.height <= 0 then obj.height = size end
+	obj.critical = crit
+
+	if cfg.displayIcon and spell and not isAvoid then
+		local tex = GetIcon(spell)
+		if tex then
+			if not obj.iconTex then
+				obj.iconTex = obj.frame:CreateTexture(nil, "OVERLAY")
+			end
+			obj.iconTex:SetTexture(tex)
+			obj.iconTex:SetSize(size * cfg.iconScale, size * cfg.iconScale)
+			obj.iconTex:SetPoint("LEFT", obj, "RIGHT", 2, 0)
+			obj.iconTex:SetAlpha(1)
+			obj.iconTex:Show()
+		end
+	end
+
+	local anim = cfg.style
+	if anim == "none" then anim = "fountain" end
+	StartAnimation(obj, anchor, cfg.duration, anim)
+end
+
+-----------------------
+-- COMBAT PARSING --
+-----------------------
+-- Helper to safely check if a value is usable (not a secret in Midnight)
+local function IsValueAccessible(val)
+	-- If no secret value functions exist (pre-Midnight), always accessible
+	if not issecretvalue then return true end
+	
+	-- Check if value is a secret
+	if not issecretvalue(val) then return true end
+	
+	-- Value is secret - check if we can access it (untainted code can access secrets)
+	if canaccessvalue then
+		return canaccessvalue(val)
+	end
+	
+	-- If canaccessvalue doesn't exist but issecretvalue does, be conservative
+	return false
+end
+
+-- Helper to safely check if we can do arithmetic on a value
+local function CanDoArithmetic(val)
+	-- Midnight 12.0+: Tainted code cannot do arithmetic on secret values
+	if issecretvalue and issecretvalue(val) then
+		-- Check if we have untainted access
+		if canaccessvalue and canaccessvalue(val) then
+			return true
+		end
+		return false
+	end
+	return true
+end
+
+local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _, ...)
+	local cfg = SCT.db.global
+	if not cfg.enabled then return end
+	
+	-- Midnight 12.0+: Bail out if core values are secrets we can't access
+	if not IsValueAccessible(srcGUID) or not IsValueAccessible(dstGUID) or not IsValueAccessible(evt) then
+		return
+	end
+
+	if cfg.selfDamage and dstGUID == playerID then
+		if string_find(evt, "_DAMAGE") then
+			local spell, _, _, amt, _, school, _, _, _, crit
+			if string_find(evt, "SWING") then
+				amt, _, school, _, _, _, crit = ...
+			elseif string_find(evt, "SPELL") or string_find(evt, "RANGE") then
+				spell, _, _, amt, _, school, _, _, _, crit = ...
+			else
+				return
+			end
+			if amt then
+				-- Handle secret values properly
+				if CanDoArithmetic(amt) then
+					if amt > 0 then
+						RenderNumber("player", amt, school, crit, spell, false)
+					end
+				else
+					-- Secret value - display anyway (can't filter by amount)
+					RenderNumber("player", amt, school, crit, spell, false)
+				end
+			end
+		end
+		return
+	end
+
+	local fromPlayer = srcGUID == playerID
+	local fromPet = not fromPlayer and bit_band(srcFlags, UNIT_MINE) > 0
+		and (bit_band(srcFlags, UNIT_PET) > 0 or bit_band(srcFlags, UNIT_GUARDIAN) > 0)
+
+	if not fromPlayer and not fromPet then return end
+
+	local unit = guidToNameplate[dstGUID]
+	if not unit then return end
+	local plate = C_NamePlate.GetNamePlateForUnit(unit)
+	if not plate then return end
+
+	if string_find(evt, "_MISSED") then
+		local miss
+		if string_find(evt, "SWING") then
+			miss = ...
+		else
+			_, _, _, miss = ...
+		end
+		local label = AvoidText[miss] or "Miss"
+		RenderNumber(plate, label, nil, false, nil, true)
+
+	elseif string_find(evt, "_DAMAGE") then
+		local spell, amt, school, crit
+		if string_find(evt, "SWING") then
+			amt, _, school, _, _, _, _, crit = ...
+			school = school or DMG_PHYSICAL
+		elseif string_find(evt, "SPELL") or string_find(evt, "RANGE") then
+			spell, _, _, amt, _, school, _, _, _, crit = ...
+		elseif string_find(evt, "ENVIRONMENTAL") then
+			_, amt, _, school, _, _, _, crit = ...
+		else
+			return
+		end
+		-- Midnight 12.0+: Handle damage amount - may be secret but still displayable
+		if amt then
+			-- Check if we can compare the value (non-secret or accessible)
+			if CanDoArithmetic(amt) then
+				if amt > 0 then
+					RenderNumber(plate, amt, fromPet and "pet" or school, crit, spell, false)
+				end
+			else
+				-- Secret value: We can't compare but can still display it
+				-- string.format() and FontString:SetText() work with secrets
+				RenderNumber(plate, amt, fromPet and "pet" or school, crit, spell, false)
+			end
+		end
+	end
+end
+
+-- Separate handler for kill detection (checks all combat events including UNIT_DIED)
+local lastKillTime = 0
+local KILL_SOUND_COOLDOWN = 0.1 -- Prevent sound spam
+
+local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _, ...)
+	local cfg = SCT.db.global
+	if not cfg.enabled or not cfg.killSoundEnabled then return end
+	
+	-- Check for UNIT_DIED or PARTY_KILL events
+	if evt == "UNIT_DIED" or evt == "PARTY_KILL" then
+		-- For PARTY_KILL, srcGUID is the killer
+		-- For UNIT_DIED, we need to check if we recently damaged this unit
+		local isOurKill = false
+		
+		if evt == "PARTY_KILL" then
+			-- srcGUID is the killer in PARTY_KILL
+			isOurKill = srcGUID == playerID
+			-- Also check for pet kills
+			if not isOurKill and srcFlags then
+				isOurKill = bit_band(srcFlags, UNIT_MINE) > 0
+					and (bit_band(srcFlags, UNIT_PET) > 0 or bit_band(srcFlags, UNIT_GUARDIAN) > 0)
+			end
+		elseif evt == "UNIT_DIED" then
+			-- Check if the dead unit was on a nameplate we were tracking
+			-- This means we were in combat with them
+			if guidToNameplate[dstGUID] then
+				isOurKill = true
+			end
+		end
+		
+		if isOurKill then
+			-- Cooldown to prevent rapid sound spam
+			local now = GetTime()
+			if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
+			lastKillTime = now
+			
+			-- Play the selected kill sound
+			PlayKillSound(cfg.killSoundChoice)
+		end
+	end
+end
+
+-- Combined combat log handler
+local function OnCombatLogEvent(...)
+	OnCombatEvent(...)
+	OnKillEvent(...)
+end
+
+function SCT:COMBAT_LOG_EVENT_UNFILTERED()
+	-- Use the appropriate API based on availability
+	local eventInfo
+	if CombatLogGetCurrentEventInfo then
+		eventInfo = CombatLogGetCurrentEventInfo
+	elseif C_CombatLog and C_CombatLog.GetCurrentEventInfo then
+		-- Midnight may move this to C_CombatLog namespace
+		eventInfo = C_CombatLog.GetCurrentEventInfo
+	end
+	
+	if eventInfo then
+		OnCombatLogEvent(eventInfo())
+	end
+end
+
+-- Midnight 12.0+: New PARTY_KILL event for kill sounds
+function SCT:PARTY_KILL(unitTarget)
+	local cfg = self.db and self.db.global
+	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
+	
+	-- The PARTY_KILL event fires when we or party members kill something
+	-- unitTarget is the unit that died
+	
+	-- Cooldown to prevent rapid sound spam
+	local now = GetTime()
+	if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
+	lastKillTime = now
+	
+	-- Play the kill sound
+	PlayKillSound(cfg.killSoundChoice)
+end
+
+-- Midnight 12.0+: New UNIT_DIED event for kill sounds
+function SCT:UNIT_DIED(unitToken)
+	local cfg = self.db and self.db.global
+	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
+	
+	-- Check if we were tracking this unit (means we were in combat with it)
+	local guid = unitToken and UnitGUID(unitToken)
+	if not guid then return end
+	
+	-- Only trigger if we had a nameplate for this unit (we were in combat)
+	if not guidToNameplate[guid] then return end
+	
+	-- Cooldown to prevent rapid sound spam
+	local now = GetTime()
+	if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
+	lastKillTime = now
+	
+	-- Play the kill sound
+	PlayKillSound(cfg.killSoundChoice)
+end
+
+function SCT:NAME_PLATE_UNIT_ADDED(_, unit)
+	local guid = UnitGUID(unit)
+	nameplateToGUID[unit] = guid
+	guidToNameplate[guid] = unit
+end
+
+function SCT:NAME_PLATE_UNIT_REMOVED(_, unit)
+	local guid = nameplateToGUID[unit]
+	nameplateToGUID[unit] = nil
+	if guid then guidToNameplate[guid] = nil end
+	for obj in pairs(liveTexts) do
+		if obj.unit == unit then RecycleText(obj) end
+	end
+end
+
+-----------------------
+-- CONTENT DETECTION (MIDNIGHT) --
+-----------------------
+function SCT:IsContentBlocked()
+	-- Only check in Midnight
+	if not isMidnight then return false end
+	
+	-- Midnight 12.0+: Use the official C_CombatLog.IsCombatLogRestricted() API
+	if C_CombatLog and C_CombatLog.IsCombatLogRestricted then
+		return C_CombatLog.IsCombatLogRestricted()
+	end
+	
+	-- Fallback: Check C_RestrictedActions for addon restrictions
+	if C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive then
+		-- Check various restriction types that affect combat log
+		local combatRestricted = C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.Combat or 0)
+		local encounterRestricted = C_RestrictedActions.IsAddOnRestrictionActive(Enum.AddOnRestrictionType and Enum.AddOnRestrictionType.InstanceEncounter or 1)
+		if combatRestricted or encounterRestricted then
+			return true
+		end
+	end
+	
+	-- Legacy fallback: Manual content detection
+	-- Check if in a raid
+	if IsInRaid() then return true end
+	
+	-- Check for Mythic+ (Challenge Mode)
+	if C_ChallengeMode and C_ChallengeMode.IsChallengeModeActive and C_ChallengeMode.IsChallengeModeActive() then
+		return true
+	end
+	
+	-- Check for Arena
+	if IsActiveBattlefieldArena and IsActiveBattlefieldArena() then
+		return true
+	end
+	
+	-- Check for Battleground
+	if C_PvP and C_PvP.IsBattleground and C_PvP.IsBattleground() then
+		return true
+	end
+	
+	-- Check instance type
+	local inInstance, instanceType = IsInInstance()
+	if inInstance then
+		-- "raid", "party" (dungeon), "arena", "pvp" (battleground)
+		if instanceType == "raid" or instanceType == "arena" or instanceType == "pvp" then
+			return true
+		end
+	end
+	
+	return false
+end
+
+function SCT:SetBlizzardSCT(enabled)
+	local value = enabled and "1" or "0"
+	if SetCVar then
+		SetCVar("floatingCombatTextCombatDamage", value)
+		SetCVar("floatingCombatTextCombatHealing", value)
+	end
+end
+
+function SCT:RegisterCombatLog()
+	if combatLogRegistered then return end
+	
+	-- Use pcall to safely attempt registration (may fail during protected phases in Midnight)
+	local success, err = pcall(function()
+		self.mainFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+	end)
+	
+	if success then
+		combatLogRegistered = true
+	else
+		-- Registration failed (likely during protected phase), retry after a short delay
+		C_Timer.After(0.5, function()
+			if not combatLogRegistered then
+				self:RegisterCombatLog()
+			end
+		end)
+	end
+end
+
+function SCT:UnregisterCombatLog()
+	if not combatLogRegistered then return end
+	
+	local success = pcall(function()
+		self.mainFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+	end)
+	
+	if success then
+		combatLogRegistered = false
+	end
+end
+
+function SCT:UpdateContentState()
+	-- Skip if not Midnight or auto-switch is disabled
+	if not isMidnight then return end
+	if not self.db or not self.db.global.autoSwitch then return end
+	
+	local blocked = self:IsContentBlocked()
+	
+	-- Only act on state changes
+	if blocked == lastContentState then return end
+	lastContentState = blocked
+	isContentBlocked = blocked
+	
+	if blocked then
+		-- Entering restricted content
+		self:UnregisterCombatLog()
+		self:SetBlizzardSCT(true)
+		self:Print("|cFFFF6600Entering restricted content.|r Switching to Blizzard's Floating Combat Text.")
+	else
+		-- Back to solo/open world content
+		self:RegisterCombatLog()
+		self:SetBlizzardSCT(false)
+		self:Print("|cFF00FF00Back in solo content.|r BlizzSCT activated.")
+	end
+end
+
+-- Event handlers for content detection
+function SCT:ZONE_CHANGED_NEW_AREA()
+	self:UpdateContentState()
+end
+
+function SCT:PLAYER_ENTERING_WORLD()
+	-- Small delay to let instance info load
+	C_Timer.After(1, function()
+		self:UpdateContentState()
+	end)
+end
+
+function SCT:GROUP_ROSTER_UPDATE()
+	self:UpdateContentState()
+end
+
+function SCT:ENCOUNTER_START()
+	self:UpdateContentState()
+end
+
+function SCT:ENCOUNTER_END()
+	-- Small delay after encounter ends
+	C_Timer.After(0.5, function()
+		self:UpdateContentState()
+	end)
+end
+
+function SCT:CHALLENGE_MODE_START()
+	self:UpdateContentState()
+end
+
+function SCT:CHALLENGE_MODE_COMPLETED()
+	C_Timer.After(1, function()
+		self:UpdateContentState()
+	end)
+end
+
+-- Midnight 12.0+: New event for dynamic restriction changes
+function SCT:ADDON_RESTRICTION_STATE_CHANGED()
+	self:UpdateContentState()
+end
+
+-----------------------
+-- INIT --
+-----------------------
+function SCT:OnInitialize()
+	self.db = LibStub("AceDB-3.0"):New("BlizzSCTDB", Defaults, true)
+	self:RegisterChatCommand("bsct", "ShowOptions")
+	self:RegisterChatCommand("blizzsct", "ShowOptions")
+	self:CreateOptionsPanel()
+end
+
+function SCT:OnEnable()
+	playerID = UnitGUID("player")
+	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
+	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+	
+	-- Midnight content detection events
+	if isMidnight then
+		self:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+		self:RegisterEvent("PLAYER_ENTERING_WORLD")
+		self:RegisterEvent("GROUP_ROSTER_UPDATE")
+		self:RegisterEvent("ENCOUNTER_START")
+		self:RegisterEvent("ENCOUNTER_END")
+		-- Midnight 12.0+: Register for dynamic restriction state changes
+		self:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+		if C_ChallengeMode then
+			self:RegisterEvent("CHALLENGE_MODE_START")
+			self:RegisterEvent("CHALLENGE_MODE_COMPLETED")
+		end
+		
+		-- Midnight 12.0+: Register new events that work even with restricted combat log
+		-- These are used for kill sound detection
+		pcall(function()
+			self.mainFrame:RegisterEvent("PARTY_KILL")
+			self.mainFrame:RegisterEvent("UNIT_DIED")
+		end)
+		
+		-- Initial content state check
+		C_Timer.After(2, function()
+			-- Reset state to force initial message
+			lastContentState = nil
+			self:UpdateContentState()
+			
+			-- If not blocked, register combat log
+			if not isContentBlocked then
+				self:RegisterCombatLog()
+			end
+		end)
+		
+		-- Show one-time warning
+		if not midnightWarningShown then
+			midnightWarningShown = true
+			C_Timer.After(5, function()
+				self:Print("|cFF69CCF0BlizzSCT:|r Auto-switching enabled. BlizzSCT will activate in solo content and switch to Blizzard SCT in raids/M+/PvP.")
+			end)
+		end
+	else
+		-- Non-Midnight: register combat log after a brief delay to avoid protected phase
+		C_Timer.After(0.1, function()
+			self:RegisterCombatLog()
+		end)
+	end
+end
+
+function SCT:OnDisable()
+	self:UnregisterAllEvents()
+	self:UnregisterCombatLog()  -- Also unregister from mainFrame
+	for obj in pairs(liveTexts) do
+		RecycleText(obj)
+	end
+end
+
+-----------------------
+-- OPTIONS --
+-----------------------
+local optionsTable
+local optionsFrame
+
+function SCT:CreateOptionsPanel()
+	local styles = {
+		fountain = "Fountain (Arc)",
+		rise = "Float Upward",
+		fall = "Float Downward",
+		rain = "Rainfall",
+		diagonal = "Diagonal",
+		shake = "Shake",
+		spiral = "Spiral",
+	}
+
+	optionsTable = {
+		name = "BlizzSCT",
+		type = "group",
+		args = {
+			title = {
+				order = 1, type = "header", name = "BlizzSCT Settings",
+			},
+			enabled = {
+				order = 2, type = "toggle", width = "full",
+				name = "Enable",
+				desc = "Toggle floating combat text.",
+				get = function() return self.db.global.enabled end,
+				set = function(_, v)
+					self.db.global.enabled = v
+					if v then self:OnEnable() else self:OnDisable() end
+				end,
+			},
+			demo = {
+				order = 3, type = "execute", width = "full",
+				name = "|cFF00FF00\226\150\186 Test (5 seconds)|r",
+				desc = "Preview with current settings.",
+				func = function() self:Demo() end,
+			},
+			spacer1 = { order = 10, type = "description", name = "" },
+
+			lookHeader = {
+				order = 11, type = "header", name = "Appearance",
+			},
+			textSize = {
+				order = 12, type = "range", name = "Text Size",
+				min = 10, max = 48, step = 1,
+				get = function() return self.db.global.textSize end,
+				set = function(_, v) self.db.global.textSize = v end,
+			},
+			textFont = {
+				order = 13, type = "select", name = "Font",
+				dialogControl = "LSM30_Font",
+				values = AceGUIWidgetLSMlists.font,
+				get = function() return self.db.global.textFont end,
+				set = function(_, v) self.db.global.textFont = v end,
+			},
+			useSchoolColor = {
+				order = 14, type = "toggle", name = "Color by School",
+				get = function() return self.db.global.useSchoolColor end,
+				set = function(_, v) self.db.global.useSchoolColor = v end,
+			},
+			fallbackColor = {
+				order = 15, type = "color", name = "Default Color",
+				hasAlpha = false,
+				disabled = function() return self.db.global.useSchoolColor end,
+				get = function() return RGBFromHex(self.db.global.fallbackColor) end,
+				set = function(_, r, g, b) self.db.global.fallbackColor = HexFromRGB(r, g, b) end,
+			},
+			critMultiplier = {
+				order = 16, type = "range", name = "Crit Scale",
+				min = 1, max = 2.5, step = 0.1,
+				get = function() return self.db.global.critMultiplier end,
+				set = function(_, v) self.db.global.critMultiplier = v end,
+			},
+			truncateNumbers = {
+				order = 17, type = "toggle", name = "Truncate Numbers",
+				desc = "Shorten large numbers (e.g., 1234 becomes 1.2K, 1500000 becomes 1.5M).",
+				get = function() return self.db.global.truncateNumbers end,
+				set = function(_, v) self.db.global.truncateNumbers = v end,
+			},
+			spacer2 = { order = 20, type = "description", name = "" },
+
+			iconHeader = {
+				order = 21, type = "header", name = "Icons",
+			},
+			displayIcon = {
+				order = 22, type = "toggle", name = "Show Spell Icons",
+				get = function() return self.db.global.displayIcon end,
+				set = function(_, v) self.db.global.displayIcon = v end,
+			},
+			iconScale = {
+				order = 23, type = "range", name = "Icon Size",
+				min = 0.5, max = 2, step = 0.1, isPercent = true,
+				disabled = function() return not self.db.global.displayIcon end,
+				get = function() return self.db.global.iconScale end,
+				set = function(_, v) self.db.global.iconScale = v end,
+			},
+			spacer3 = { order = 30, type = "description", name = "" },
+
+			motionHeader = {
+				order = 31, type = "header", name = "Animation",
+			},
+			style = {
+				order = 32, type = "select", name = "Style",
+				values = styles,
+				get = function() return self.db.global.style end,
+				set = function(_, v) self.db.global.style = v end,
+			},
+			duration = {
+				order = 33, type = "range", name = "Duration (sec)",
+				min = 0.5, max = 3, step = 0.1,
+				get = function() return self.db.global.duration end,
+				set = function(_, v) self.db.global.duration = v end,
+			},
+			spacer4 = { order = 40, type = "description", name = "" },
+
+			posHeader = {
+				order = 41, type = "header", name = "Position",
+			},
+			posX = {
+				order = 42, type = "range", name = "X Offset",
+				min = -100, max = 100, step = 1,
+				get = function() return self.db.global.posX end,
+				set = function(_, v) self.db.global.posX = v end,
+			},
+			posY = {
+				order = 43, type = "range", name = "Y Offset",
+				min = -100, max = 100, step = 1,
+				get = function() return self.db.global.posY end,
+				set = function(_, v) self.db.global.posY = v end,
+			},
+			xSpacing = {
+				order = 44, type = "range", name = "X Spacing",
+				desc = "Horizontal spread between damage numbers.",
+				min = 0.1, max = 3.0, step = 0.1,
+				get = function() return self.db.global.xSpacing end,
+				set = function(_, v) self.db.global.xSpacing = v end,
+			},
+			spacer5 = { order = 50, type = "description", name = "" },
+
+			extraHeader = {
+				order = 51, type = "header", name = "Extra",
+			},
+			selfDamage = {
+				order = 52, type = "toggle", width = "full",
+				name = "Show Damage Taken",
+				desc = "Show damage you receive on screen center.",
+				get = function() return self.db.global.selfDamage end,
+				set = function(_, v) self.db.global.selfDamage = v end,
+			},
+			spacer5b = { order = 53, type = "description", name = "" },
+			
+			killSoundHeader = {
+				order = 54, type = "header", name = "Kill Sound",
+			},
+			killSoundEnabled = {
+				order = 55, type = "toggle", width = "full",
+				name = "Enable Kill Sound",
+				desc = "Play a sound effect when you kill an enemy.",
+				get = function() return self.db.global.killSoundEnabled end,
+				set = function(_, v) self.db.global.killSoundEnabled = v end,
+			},
+			killSoundChoice = {
+				order = 56, type = "select", name = "Sound Effect",
+				desc = "Choose which sound to play on kills. All sounds are WoW built-in and work on any installation.",
+				disabled = function() return not self.db.global.killSoundEnabled end,
+				values = KillSoundLabels,
+				get = function() return self.db.global.killSoundChoice or 1 end,
+				set = function(_, v) self.db.global.killSoundChoice = v end,
+			},
+			killSoundTest = {
+				order = 57, type = "execute", name = "Test Sound",
+				desc = "Preview the selected kill sound.",
+				disabled = function() return not self.db.global.killSoundEnabled end,
+				func = function()
+					PlayKillSound(self.db.global.killSoundChoice)
+				end,
+			},
+			spacer6 = { order = 60, type = "description", name = "\n" },
+
+			tutorialHeader = {
+				order = 61, type = "header", name = "Quick Setup",
+			},
+			tutorialDesc = {
+				order = 62, type = "description", width = "full",
+				name = "|cFFAAAAAA" .. (isMidnight 
+					and "In WoW Midnight, combat log access is restricted. Enable Blizzard's built-in SCT below as an alternative."
+					or "BlizzSCT requires enemy nameplates to be visible. Use the buttons below to configure your game settings.") .. "|r\n",
+			},
+			nameplatesToggle = {
+				order = 63, type = "toggle", width = "full",
+				name = "|cFF69CCF0Enemy Nameplates|r",
+				desc = "Toggle enemy nameplates visibility (required for BlizzSCT to work).",
+				get = function() return GetCVar("nameplateShowEnemies") == "1" end,
+				set = function(_, v)
+					SetCVar("nameplateShowEnemies", v and "1" or "0")
+					if v then
+						self:Print("|cFF00FF00Enemy nameplates enabled.|r")
+					else
+						self:Print("|cFFFF6600Enemy nameplates disabled.|r BlizzSCT needs nameplates to display damage.")
+					end
+				end,
+			},
+			blizzardSctToggle = {
+				order = 64, type = "toggle", width = "full",
+				name = "|cFFFFD100Blizzard Floating Combat Text|r",
+				desc = "Toggle Blizzard's built-in floating combat text. " .. (isMidnight and "|cFF00FF00Recommended for Midnight.|r" or "You may want to disable this to avoid duplicate numbers."),
+				get = function() return GetCVar("floatingCombatTextCombatDamage") == "1" end,
+				set = function(_, v)
+					SetCVar("floatingCombatTextCombatDamage", v and "1" or "0")
+					if v then
+						self:Print("|cFF00FF00Blizzard Floating Combat Text enabled.|r")
+					else
+						self:Print("|cFFFF6600Blizzard Floating Combat Text disabled.|r")
+					end
+				end,
+			},
+			blizzardSctHealingToggle = {
+				order = 65, type = "toggle", width = "full",
+				name = "|cFF00FF00Blizzard Floating Combat Text (Healing)|r",
+				desc = "Toggle Blizzard's built-in floating combat text for healing.",
+				get = function() return GetCVar("floatingCombatTextCombatHealing") == "1" end,
+				set = function(_, v)
+					SetCVar("floatingCombatTextCombatHealing", v and "1" or "0")
+					if v then
+						self:Print("|cFF00FF00Blizzard Healing Text enabled.|r")
+					else
+						self:Print("|cFFFF6600Blizzard Healing Text disabled.|r")
+					end
+				end,
+			},
+			spacer7 = { order = 70, type = "description", name = "\n", hidden = function() return not isMidnight end },
+			
+			autoSwitchHeader = {
+				order = 71, type = "header", name = "Midnight Auto-Switch",
+				hidden = function() return not isMidnight end,
+			},
+			autoSwitchDesc = {
+				order = 72, type = "description", width = "full",
+				name = "|cFFAAAAAAAAutomatic content detection for WoW Midnight. When enabled, BlizzSCT will:\n" ..
+					"- |cFF00FF00Activate|r in solo content (open world, quests, delves)\n" ..
+					"- |cFFFF6600Deactivate|r in restricted content (raids, M+, PvP)\n" ..
+					"- Automatically toggle Blizzard's SCT as a replacement|r\n",
+				hidden = function() return not isMidnight end,
+			},
+			autoSwitch = {
+				order = 73, type = "toggle", width = "full",
+				name = "|cFF69CCF0Enable Auto-Switch|r",
+				desc = "Automatically switch between BlizzSCT and Blizzard SCT based on content type.",
+				hidden = function() return not isMidnight end,
+				get = function() return self.db.global.autoSwitch end,
+				set = function(_, v)
+					self.db.global.autoSwitch = v
+					if v then
+						self:Print("|cFF00FF00Auto-Switch enabled.|r BlizzSCT will now automatically switch based on content.")
+						lastContentState = nil -- Reset to trigger update
+						self:UpdateContentState()
+					else
+						self:Print("|cFFFF6600Auto-Switch disabled.|r You can manually control BlizzSCT and Blizzard SCT above.")
+						-- Re-register combat log when disabled
+						self:RegisterCombatLog()
+					end
+				end,
+			},
+			contentStatus = {
+				order = 74, type = "description", width = "full",
+				name = function()
+					if not isMidnight then return "" end
+					if isContentBlocked then
+						return "\n|cFFFF6600Current Status:|r Restricted content detected. Using Blizzard SCT.\n"
+					else
+						return "\n|cFF00FF00Current Status:|r Solo content. BlizzSCT active.\n"
+					end
+				end,
+				hidden = function() return not isMidnight end,
+			},
+			midnightWarning = {
+				order = 80, type = "description", width = "full",
+				name = isMidnight and "\n|cFFFF6600⚠ Midnight Notice:|r Combat log access is restricted in raids, M+, and PvP. BlizzSCT automatically handles this when Auto-Switch is enabled.\n" or "",
+				hidden = function() return not isMidnight end,
+			},
+		},
+	}
+
+	LibStub("AceConfigRegistry-3.0"):RegisterOptionsTable(ADDON_ID, optionsTable)
+	optionsFrame = LibStub("AceConfigDialog-3.0"):AddToBlizOptions(ADDON_ID, "BlizzSCT")
+end
+
+function SCT:ShowOptions()
+	if Settings and Settings.OpenToCategory then
+		Settings.OpenToCategory("BlizzSCT")
+	elseif InterfaceOptionsFrame_OpenToCategory then
+		InterfaceOptionsFrame_OpenToCategory(optionsFrame)
+		InterfaceOptionsFrame_OpenToCategory(optionsFrame)
+	end
+end
+
+-----------------------
+-- DEMO --
+-----------------------
+local demoTimer
+local demoN = 0
+
+function SCT:Demo()
+	if demoTimer then
+		demoTimer:Cancel()
+		demoTimer = nil
+		demoN = 0
+		return
+	end
+
+	local data = {
+		{ v = 1234, s = DMG_PHYSICAL, c = false },
+		{ v = 8765, s = DMG_FIRE, c = true },
+		{ v = 432, s = DMG_FROST, c = false },
+		{ v = 15000, s = DMG_SHADOW, c = true },
+		{ v = 2100, s = DMG_NATURE, c = false },
+		{ v = 65432, s = DMG_HOLY, c = true },
+		{ v = 999, s = DMG_ARCANE, c = false },
+		{ v = 123456, s = DMG_FIRE, c = true },
+		{ v = 1500000, s = DMG_SHADOW, c = true },
+	}
+
+	local count = 15
+	local interval = 5 / count
+	demoN = 0
+
+	local function Next()
+		demoN = demoN + 1
+		if demoN > count then
+			demoTimer = nil
+			return
+		end
+		local d = data[math_random(1, #data)]
+		local val = d.v + math_random(-300, 300)
+		if val < 50 then val = 50 end
+		RenderNumber(UIParent, val, d.s, d.c, nil, false)
+		demoTimer = C_Timer.NewTimer(interval, Next)
+	end
+
+	Next()
+end
