@@ -1,5 +1,5 @@
 ## Interface: 20505, 110105, 110107, 110200, 110205, 120000, 120005, 120100, 120105
-## Version: 1.2.1
+## Version: @project-version@
 ## Title: BlizzSCT
 ## Author: YourName
 ## SavedVariables: BlizzSCTDB
