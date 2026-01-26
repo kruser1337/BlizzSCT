@@ -337,8 +337,7 @@ local function RGBFromHex(hex)
 end
 
 local function FormatNumber(n)
-	-- Midnight 12.0+: If value is a secret, we can still use string.format or 
-	-- Blizzard's AbbreviateLargeNumbers which accepts secret values
+	-- Midnight 12.0+: If value is a secret, we can still use string.format
 	local isSecret = issecretvalue and issecretvalue(n)
 	
 	-- Check if truncation is enabled (default to true if setting doesn't exist)
@@ -350,29 +349,19 @@ local function FormatNumber(n)
 		end
 	end
 	
+	-- For secret values we can't do arithmetic, so just format as-is
+	if isSecret then
+		-- string.format works with secrets in Midnight
+		return string_format("%s", n)
+	end
+	
 	if shouldTruncate then
-		-- Midnight 12.0+: Use built-in abbreviation function (works with secrets)
-		if AbbreviateLargeNumbers then
-			return AbbreviateLargeNumbers(n)
-		end
-		
-		-- For secret values we can't do arithmetic, so just format as-is
-		if isSecret then
-			-- string.format works with secrets in Midnight
-			return string_format("%s", n)
-		end
-		
-		-- Format: 1000 = 1.0k, 1200 = 1.2k, 15000 = 15.0k, 1500000 = 1.5m
+		-- Format: 1000 = 1.0k, 1149 = 1.1k, 15000 = 15.0k, 1500000 = 1.5m
 		if n >= 1000000 then
 			return string_format("%.1fm", n / 1000000)
 		elseif n >= 1000 then
 			return string_format("%.1fk", n / 1000)
 		end
-	end
-	
-	-- For secrets without truncation, just format directly
-	if isSecret then
-		return string_format("%s", n)
 	end
 	
 	return tostring(n)
