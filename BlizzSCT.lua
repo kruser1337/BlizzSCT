@@ -165,90 +165,125 @@ local Defaults = {
 -----------------------
 -- KILL SOUNDS --
 -----------------------
--- All sounds use WoW built-in sound kit IDs (guaranteed to work, no external files needed)
--- Sound Kit IDs are from https://www.wowhead.com/sounds
+-- Sounds are either WoW built-in IDs (number) or bundled file paths (string)
+local SOUND_PATH = "Interface\\AddOns\\BlizzSCT\\Sounds\\"
+
 local KILL_SOUND_OPTIONS = {
 	-- =========================================================================
-	-- COMBAT & ACTION SOUNDS
+	-- BUNDLED SOUNDS (from Sounds folder)
 	-- =========================================================================
-	{ name = "Gunshot (Rifle)",           sound = 12471 },   -- Rifle shot
-	{ name = "Gunshot (Blunderbuss)",     sound = 12472 },   -- Blunderbuss
-	{ name = "Cannon Blast",              sound = 12473 },   -- Cannon fire
-	{ name = "Bomb Explosion",            sound = 8680 },    -- Explosion
-	{ name = "Thunder Clap",              sound = 6942 },    -- Thunder
-	{ name = "Arcane Explosion",          sound = 8867 },    -- Arcane blast
-	{ name = "Fire Blast",                sound = 6349 },    -- Fire
-	{ name = "Frost Nova",                sound = 6747 },    -- Frost
-	{ name = "Shadow Bolt",               sound = 6360 },    -- Shadow
-	{ name = "Holy Smite",                sound = 6063 },    -- Holy
-	{ name = "Blade Slash",               sound = 556 },     -- Sword swing
-	{ name = "Heavy Hit",                 sound = 1306 },    -- Impact
-	{ name = "Critical Strike",           sound = 1284 },    -- Crit hit
-	{ name = "Killing Blow",              sound = 11466 },   -- Kill strike
+	{ name = "Shotgun",                   sound = SOUND_PATH .. "Shotgun.ogg" },
+	{ name = "Air Horn",                  sound = SOUND_PATH .. "AirHorn.ogg" },
+	{ name = "Blast",                     sound = SOUND_PATH .. "Blast.ogg" },
+	{ name = "Batman Punch",              sound = SOUND_PATH .. "BatmanPunch.ogg" },
+	{ name = "Sharp Punch",               sound = SOUND_PATH .. "SharpPunch.ogg" },
+	{ name = "Sword Echo",                sound = SOUND_PATH .. "swordecho.ogg" },
+	{ name = "Throw Knife",               sound = SOUND_PATH .. "throwknife.ogg" },
+	{ name = "Arrow Swoosh",              sound = SOUND_PATH .. "Arrow_Swoosh.ogg" },
+	{ name = "Fireball",                  sound = SOUND_PATH .. "Fireball.ogg" },
+	{ name = "Electric Spark",            sound = SOUND_PATH .. "ESPARK1.ogg" },
+	{ name = "Thunder",                   sound = SOUND_PATH .. "thunder.ogg" },
+	{ name = "Rocket",                    sound = SOUND_PATH .. "rocket.ogg" },
+	{ name = "Aggro",                     sound = SOUND_PATH .. "aggro.ogg" },
+	{ name = "Sonar",                     sound = SOUND_PATH .. "sonar.ogg" },
+	{ name = "Warning Siren",             sound = SOUND_PATH .. "WarningSiren.ogg" },
+	{ name = "Boxing Arena",              sound = SOUND_PATH .. "BoxingArenaSound.ogg" },
+	{ name = "Tada Fanfare",              sound = SOUND_PATH .. "TadaFanfare.ogg" },
+	{ name = "Applause",                  sound = SOUND_PATH .. "Applause.ogg" },
+	{ name = "Ka-ching",                  sound = SOUND_PATH .. "kaching.ogg" },
+	{ name = "Drums",                     sound = SOUND_PATH .. "Drums.ogg" },
+	{ name = "Synth Chord",               sound = SOUND_PATH .. "SynthChord.ogg" },
+	{ name = "Temple Bell",               sound = SOUND_PATH .. "TempleBellHuge.ogg" },
+	{ name = "Chimes",                    sound = SOUND_PATH .. "chimes.ogg" },
+	{ name = "Xylophone",                 sound = SOUND_PATH .. "Xylophone.ogg" },
+	{ name = "Acoustic Guitar",           sound = SOUND_PATH .. "AcousticGuitar.ogg" },
+	{ name = "Roaring Lion",              sound = SOUND_PATH .. "RoaringLion.ogg" },
+	{ name = "Wolf Howl",                 sound = SOUND_PATH .. "wolf5.ogg" },
+	{ name = "Bear Growl",                sound = SOUND_PATH .. "bear_polar.ogg" },
+	{ name = "Panther",                   sound = SOUND_PATH .. "panther1.ogg" },
+	{ name = "Hyena",                     sound = SOUND_PATH .. "hyena.ogg" },
+	{ name = "Dragon (Snake)",            sound = SOUND_PATH .. "snakeatt.ogg" },
+	{ name = "Evil Laugh",                sound = SOUND_PATH .. "wickedmalelaugh1.ogg" },
+	{ name = "Wilhelm Scream",            sound = SOUND_PATH .. "wilhelm.ogg" },
+	{ name = "Woman Laugh",               sound = SOUND_PATH .. "wlaugh.ogg" },
+	{ name = "Yeehaw",                    sound = SOUND_PATH .. "yeehaw.ogg" },
+	{ name = "Gasp",                      sound = SOUND_PATH .. "Gasp.ogg" },
+	{ name = "Oh No",                     sound = SOUND_PATH .. "OhNo.ogg" },
+	{ name = "Idiot",                     sound = SOUND_PATH .. "Idiot.ogg" },
+	{ name = "Boss",                      sound = SOUND_PATH .. "Boss.ogg" },
+	{ name = "Adds",                      sound = SOUND_PATH .. "Adds.ogg" },
+	{ name = "Taunt",                     sound = SOUND_PATH .. "Taunt.ogg" },
+	{ name = "Stack",                     sound = SOUND_PATH .. "Stack.ogg" },
+	{ name = "Spread",                    sound = SOUND_PATH .. "Spread.ogg" },
+	{ name = "Run Away",                  sound = SOUND_PATH .. "RunAway.ogg" },
+	{ name = "Focus",                     sound = SOUND_PATH .. "Focus.ogg" },
+	{ name = "Empowered",                 sound = SOUND_PATH .. "Empowered.ogg" },
+	{ name = "Portal",                    sound = SOUND_PATH .. "Portal.ogg" },
+	{ name = "Next",                      sound = SOUND_PATH .. "Next.ogg" },
+	{ name = "Left",                      sound = SOUND_PATH .. "Left.ogg" },
+	{ name = "Right",                     sound = SOUND_PATH .. "Right.ogg" },
+	{ name = "Ship Whistle",              sound = SOUND_PATH .. "shipswhistle.ogg" },
+	{ name = "Bike Horn",                 sound = SOUND_PATH .. "BikeHorn.ogg" },
+	{ name = "Phone Ringing",             sound = SOUND_PATH .. "RingingPhone.ogg" },
+	{ name = "Error Beep",                sound = SOUND_PATH .. "ErrorBeep.ogg" },
+	{ name = "Robot Blip",                sound = SOUND_PATH .. "RobotBlip.ogg" },
+	{ name = "Switch",                    sound = SOUND_PATH .. "Switch.ogg" },
+	{ name = "Water Drop",                sound = SOUND_PATH .. "WaterDrop.ogg" },
+	{ name = "Splash",                    sound = SOUND_PATH .. "splash.ogg" },
+	{ name = "Torch",                     sound = SOUND_PATH .. "Torch.ogg" },
+	{ name = "Hurricane",                 sound = SOUND_PATH .. "hurricane.ogg" },
+	{ name = "Rain",                      sound = SOUND_PATH .. "rainroof.ogg" },
+	{ name = "Double Whoosh",             sound = SOUND_PATH .. "DoubleWhoosh.ogg" },
+	{ name = "Heartbeat",                 sound = SOUND_PATH .. "heartbeat.ogg" },
+	{ name = "Cat Meow",                  sound = SOUND_PATH .. "CatMeow2.ogg" },
+	{ name = "Kitten Meow",               sound = SOUND_PATH .. "KittenMeow.ogg" },
+	{ name = "Cow Mooing",                sound = SOUND_PATH .. "CowMooing.ogg" },
+	{ name = "Sheep Bleat",               sound = SOUND_PATH .. "SheepBleat.ogg" },
+	{ name = "Goat Bleat",                sound = SOUND_PATH .. "GoatBleating.ogg" },
+	{ name = "Chicken Alarm",             sound = SOUND_PATH .. "ChickenAlarm.ogg" },
+	{ name = "Rooster",                   sound = SOUND_PATH .. "RoosterChickenCalls.ogg" },
+	{ name = "Squeaky Pig",               sound = SOUND_PATH .. "Squeakypig.ogg" },
+	{ name = "Squeaky Toy",               sound = SOUND_PATH .. "SqueakyToyShort.ogg" },
+	{ name = "Banana Slip",               sound = SOUND_PATH .. "BananaPeelSlip.ogg" },
+	{ name = "Cartoon Walking",           sound = SOUND_PATH .. "CartoonWalking.ogg" },
+	{ name = "Cartoon Voice",             sound = SOUND_PATH .. "CartoonVoiceBaritone.ogg" },
+	{ name = "Big Kiss",                  sound = SOUND_PATH .. "bigkiss.ogg" },
+	{ name = "Burp",                      sound = SOUND_PATH .. "burp4.ogg" },
+	{ name = "Hiccup",                    sound = SOUND_PATH .. "hic3.ogg" },
+	{ name = "Sneeze",                    sound = SOUND_PATH .. "sneeze.ogg" },
+	{ name = "Cookie",                    sound = SOUND_PATH .. "cookie.ogg" },
+	{ name = "Bam",                       sound = SOUND_PATH .. "bam.ogg" },
+	{ name = "Bite",                      sound = SOUND_PATH .. "BITE.ogg" },
+	{ name = "Punch",                     sound = SOUND_PATH .. "PUNCH.ogg" },
+	{ name = "Shot",                      sound = SOUND_PATH .. "shot.ogg" },
+	{ name = "Huh?",                      sound = SOUND_PATH .. "huh_1.ogg" },
+	{ name = "Moan",                      sound = SOUND_PATH .. "moan.ogg" },
+	{ name = "Chant",                     sound = SOUND_PATH .. "chant2.ogg" },
+	{ name = "Glass Break",               sound = SOUND_PATH .. "Glass.mp3" },
+	{ name = "Brass",                     sound = SOUND_PATH .. "Brass.mp3" },
+	-- Raid markers
+	{ name = "Skull",                     sound = SOUND_PATH .. "Skull.ogg" },
+	{ name = "Cross",                     sound = SOUND_PATH .. "Cross.ogg" },
+	{ name = "Square",                    sound = SOUND_PATH .. "Square.ogg" },
+	{ name = "Moon",                      sound = SOUND_PATH .. "Moon.ogg" },
+	{ name = "Triangle",                  sound = SOUND_PATH .. "Triangle.ogg" },
+	{ name = "Diamond",                   sound = SOUND_PATH .. "Diamond.ogg" },
+	{ name = "Circle",                    sound = SOUND_PATH .. "Circle.ogg" },
+	{ name = "Star",                      sound = SOUND_PATH .. "Star.ogg" },
 	
 	-- =========================================================================
-	-- INTERFACE & ALERTS
+	-- WOW BUILT-IN SOUNDS (Sound Kit IDs)
 	-- =========================================================================
-	{ name = "Raid Warning",              sound = 8959 },    -- Standard raid warning
-	{ name = "Ready Check",               sound = 8960 },    -- Ready check
-	{ name = "PvP Flag Captured",         sound = 8174 },    -- Flag capture
-	{ name = "PvP Victory",               sound = 8454 },    -- Victory fanfare
-	{ name = "Quest Complete",            sound = 878 },     -- Quest done
-	{ name = "Level Up",                  sound = 888 },     -- Level up
-	{ name = "Achievement",               sound = 12891 },   -- Achievement earned
-	{ name = "Loot Coin",                 sound = 120 },     -- Money loot
-	{ name = "Loot Epic",                 sound = 10083 },   -- Epic item loot
-	{ name = "Loot Legendary",            sound = 134337 },  -- Legendary loot
-	{ name = "Map Ping",                  sound = 6595 },    -- Map ping
-	{ name = "Error",                     sound = 847 },     -- UI error
-	
-	-- =========================================================================
-	-- BELLS & HORNS
-	-- =========================================================================
-	{ name = "Bell Toll (Alliance)",      sound = 7097 },    -- Alliance bell
-	{ name = "Bell Toll (Horde)",         sound = 6601 },    -- Horde bell
-	{ name = "War Horn",                  sound = 8574 },    -- War horn
-	{ name = "Dwarf Horn",                sound = 6665 },    -- Dwarf horn
-	{ name = "Tauren Horn",               sound = 7294 },    -- Tauren war horn
-	{ name = "Gong (Large)",              sound = 6856 },    -- Large gong
-	{ name = "Gong (Small)",              sound = 6857 },    -- Small gong
-	{ name = "Temple Bell",               sound = 7110 },    -- Temple bell
-	
-	-- =========================================================================
-	-- CREATURE SOUNDS
-	-- =========================================================================
-	{ name = "Dragon Roar",               sound = 12496 },   -- Dragon roar
-	{ name = "Wolf Howl",                 sound = 1318 },    -- Wolf howl
-	{ name = "Cat Growl",                 sound = 2197 },    -- Cat growl
-	{ name = "Bear Roar",                 sound = 6837 },    -- Bear roar
-	{ name = "Raptor Screech",            sound = 6340 },    -- Raptor screech
-	{ name = "Undead Scream",             sound = 3419 },    -- Ghoul scream
-	{ name = "Demon Growl",               sound = 11804 },   -- Demon growl
-	{ name = "Orc War Cry",               sound = 6095 },    -- Orc battle cry
-	{ name = "Human Cheer",               sound = 7847 },    -- Human cheer
-	
-	-- =========================================================================
-	-- MECHANICAL & MAGIC
-	-- =========================================================================
-	{ name = "Magic Burst",               sound = 6607 },    -- Magic burst
-	{ name = "Power Up",                  sound = 3335 },    -- Power up
-	{ name = "Power Down",                sound = 3337 },    -- Power down
-	{ name = "Teleport",                  sound = 3520 },    -- Teleport
-	{ name = "Dispel",                    sound = 1953 },    -- Dispel magic
-	{ name = "Stealth",                   sound = 3332 },    -- Stealth sound
-	{ name = "Unstick",                   sound = 6476 },    -- Un-stealth
-	{ name = "Mechanical Whir",           sound = 1300 },    -- Mechanical sound
-	{ name = "Goblin Device",             sound = 6540 },    -- Goblin machine
-	{ name = "Gnome Gadget",              sound = 1097 },    -- Gnome gadget
-	
-	-- =========================================================================
-	-- ENVIRONMENTAL
-	-- =========================================================================
-	{ name = "Thunder Storm",             sound = 12472 },   -- Storm thunder
-	{ name = "Water Splash",              sound = 1722 },    -- Water splash
-	{ name = "Fire Crackle",              sound = 4258 },    -- Fire crackling
-	{ name = "Wind Gust",                 sound = 4610 },    -- Wind sound
-	{ name = "Rock Fall",                 sound = 3333 },    -- Rock crumbling
+	{ name = "WoW: Raid Warning",         sound = 8959 },
+	{ name = "WoW: Ready Check",          sound = 8960 },
+	{ name = "WoW: PvP Victory",          sound = 8454 },
+	{ name = "WoW: Quest Complete",       sound = 878 },
+	{ name = "WoW: Level Up",             sound = 888 },
+	{ name = "WoW: Achievement",          sound = 12891 },
+	{ name = "WoW: Loot Epic",            sound = 10083 },
+	{ name = "WoW: Dragon Roar",          sound = 12496 },
+	{ name = "WoW: War Horn",             sound = 8574 },
+	{ name = "WoW: Gong",                 sound = 6856 },
 }
 
 -- Helper function to play a kill sound by index
@@ -259,8 +294,13 @@ local function PlayKillSound(soundIndex)
 	
 	local soundData = KILL_SOUND_OPTIONS[soundIndex]
 	if soundData and soundData.sound then
-		-- All sounds are now WoW built-in sound kit IDs
-		PlaySound(soundData.sound, "SFX")
+		if type(soundData.sound) == "number" then
+			-- WoW built-in sound kit ID
+			PlaySound(soundData.sound, "SFX")
+		else
+			-- File path
+			PlaySoundFile(soundData.sound, "SFX")
+		end
 	else
 		-- Fallback to raid warning
 		PlaySound(8959, "SFX")
