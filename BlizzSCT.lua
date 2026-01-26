@@ -747,6 +747,7 @@ local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _,
 		-- For PARTY_KILL, srcGUID is the killer
 		-- For UNIT_DIED, we need to check if we recently damaged this unit
 		local isOurKill = false
+		local isFocus = false
 		
 		if evt == "PARTY_KILL" then
 			-- srcGUID is the killer in PARTY_KILL
@@ -756,22 +757,35 @@ local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _,
 				isOurKill = bit_band(srcFlags, UNIT_MINE) > 0
 					and (bit_band(srcFlags, UNIT_PET) > 0 or bit_band(srcFlags, UNIT_GUARDIAN) > 0)
 			end
+			-- Check if the dead unit is the focus target
+			-- dstGUID is the unit that died, try to find its unit token
+			if dstGUID and guidToNameplate[dstGUID] then
+				local unit = guidToNameplate[dstGUID]
+				isFocus = UnitIsUnit(unit, "focus")
+			end
 		elseif evt == "UNIT_DIED" then
 			-- Check if the dead unit was on a nameplate we were tracking
 			-- This means we were in combat with them
 			if guidToNameplate[dstGUID] then
 				isOurKill = true
+				local unit = guidToNameplate[dstGUID]
+				isFocus = UnitIsUnit(unit, "focus")
 			end
 		end
 		
-		if isOurKill then
-			-- Cooldown to prevent rapid sound spam
-			local now = GetTime()
-			if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
-			lastKillTime = now
-			
-			-- Play the selected kill sound
-			PlayKillSound(cfg.killSoundChoice)
+		-- Only play sound if it's our kill AND the target is the focus
+		-- Check focus GUID directly as primary method (more reliable)
+		if isOurKill and dstGUID then
+			local focusGUID = UnitGUID("focus")
+			if focusGUID and focusGUID == dstGUID then
+				-- Cooldown to prevent rapid sound spam
+				local now = GetTime()
+				if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
+				lastKillTime = now
+				
+				-- Play the selected kill sound
+				PlayKillSound(cfg.killSoundChoice)
+			end
 		end
 	end
 end
@@ -805,6 +819,9 @@ function SCT:PARTY_KILL(unitTarget)
 	-- The PARTY_KILL event fires when we or party members kill something
 	-- unitTarget is the unit that died
 	
+	-- Only play sound if the dying unit is the focus target
+	if not unitTarget or not UnitIsUnit(unitTarget, "focus") then return end
+	
 	-- Cooldown to prevent rapid sound spam
 	local now = GetTime()
 	if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
@@ -819,8 +836,15 @@ function SCT:UNIT_DIED(unitToken)
 	local cfg = self.db and self.db.global
 	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
 	
+	-- Only play sound if the dying unit is the focus target
+	if not unitToken then return end
+	
+	-- Check if unitToken is "focus" or if the unit is the focus target
+	local isFocus = (unitToken == "focus") or UnitIsUnit(unitToken, "focus")
+	if not isFocus then return end
+	
 	-- Check if we were tracking this unit (means we were in combat with it)
-	local guid = unitToken and UnitGUID(unitToken)
+	local guid = UnitGUID(unitToken)
 	if not guid then return end
 	
 	-- Only trigger if we had a nameplate for this unit (we were in combat)
