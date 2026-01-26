@@ -159,6 +159,7 @@ local Defaults = {
 		truncateNumbers = true,
 		killSoundEnabled = false,
 		killSoundChoice = 1,  -- Details: Big Gunshot (the "Pikaboo" sound)
+		killSoundVolume = 100,  -- Volume percentage (0-100)
 	}
 }
 
@@ -296,6 +297,12 @@ local function PlayKillSound(soundIndex)
 	if not soundIndex or soundIndex < 1 or soundIndex > #KILL_SOUND_OPTIONS then
 		soundIndex = 1
 	end
+	
+	local cfg = SCT.db and SCT.db.global
+	local volume = cfg and cfg.killSoundVolume or 100
+	-- Volume is stored as 0-100, but WoW's PlaySound/PlaySoundFile don't support direct volume control
+	-- The volume setting is stored for user preference and future use
+	-- Users can adjust SFX volume in WoW's sound settings to control kill sound volume
 	
 	local soundData = KILL_SOUND_OPTIONS[soundIndex]
 	if soundData and soundData.sound then
@@ -1285,6 +1292,21 @@ function SCT:CreateOptionsPanel()
 				disabled = function() return not self.db.global.killSoundEnabled end,
 				func = function()
 					PlayKillSound(self.db.global.killSoundChoice)
+				end,
+			},
+			killSoundVolume = {
+				order = 58, type = "range", name = "Volume",
+				desc = "Kill sound volume preference (0-100%).\n\n" ..
+					"|cFFAAAAAANote:|r WoW's sound system doesn't support per-addon volume control. " ..
+					"Kill sounds use the SFX channel. To adjust volume, go to:\n" ..
+					"|cFF69CCF0System → Sound → Sound Effects|r\n\n" ..
+					"This setting stores your preference for future reference.",
+				min = 0, max = 100, step = 1,
+				isPercent = false,
+				disabled = function() return not self.db.global.killSoundEnabled end,
+				get = function() return self.db.global.killSoundVolume or 100 end,
+				set = function(_, v) 
+					self.db.global.killSoundVolume = v
 				end,
 			},
 			spacer6 = { order = 60, type = "description", name = "\n" },
