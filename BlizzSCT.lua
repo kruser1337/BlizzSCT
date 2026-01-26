@@ -174,6 +174,10 @@ local KILL_SOUND_OPTIONS = {
 	-- =========================================================================
 	{ name = "Shotgun",                   sound = SOUND_PATH .. "Shotgun.ogg" },
 	{ name = "Heavy Sniper Shot",         sound = SOUND_PATH .. "heavy-sniper-shot.mp3" },
+	{ name = "Shotgun Blast (Jim Rogers)", sound = SOUND_PATH .. "shotgun_blast-jim_rogers-1914772763.mp3" },
+	{ name = "Shotgun Mossberg 590",      sound = SOUND_PATH .. "shotgun-mossberg590-ra_the_sun_god-451502290.mp3" },
+	{ name = "Shotgun Single",            sound = SOUND_PATH .. "shotgun-single.mp3" },
+	{ name = "Shotgun Blast",             sound = SOUND_PATH .. "snd-shotgun_blast.mp3" },
 	{ name = "Air Horn",                  sound = SOUND_PATH .. "AirHorn.ogg" },
 	{ name = "Blast",                     sound = SOUND_PATH .. "Blast.ogg" },
 	{ name = "Batman Punch",              sound = SOUND_PATH .. "BatmanPunch.ogg" },
