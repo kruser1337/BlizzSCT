@@ -9,3 +9,6 @@ ignore:
   - .gitattributes
   - .cursor
   - "*.zip"
+
+# CurseForge project
+curseforge: 1438384
