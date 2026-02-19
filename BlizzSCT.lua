@@ -69,15 +69,18 @@ local CreateFrame = CreateFrame
 -- COMPATIBILITY --
 -----------------------
 local function GetIcon(spellID)
+	local icon
 	if C_Spell and C_Spell.GetSpellTexture then
-		return C_Spell.GetSpellTexture(spellID)
-	elseif GetSpellTexture then
-		return GetSpellTexture(spellID)
-	elseif GetSpellInfo and type(spellID) == "number" then
-		local _, _, icon = GetSpellInfo(spellID)
-		return icon
+		icon = C_Spell.GetSpellTexture(spellID)
 	end
-	return nil
+	if not icon and GetSpellInfo then
+		local _, _, tex = GetSpellInfo(spellID)
+		icon = tex
+	end
+	if not icon and GetSpellTexture then
+		icon = GetSpellTexture(spellID)
+	end
+	return icon
 end
 
 local DMG_PHYSICAL = SCHOOL_MASK_PHYSICAL or 0x1
@@ -659,14 +662,28 @@ local function UpdateLoop()
 			end
 			alpha = math_max(0, math_min(1, alpha))
 			obj:SetAlpha(alpha)
+			if obj.iconTex and obj.iconTex:IsShown() then
+				obj.iconTex:SetAlpha(alpha)
+			end
 
 			local target = obj.target
 			if target and target:IsShown() then
 				obj:SetPoint("CENTER", target, "CENTER",
 					posX + dx + (obj.randX or 0),
 					posY + dy + (obj.randY or 0))
+			elseif target == UIParent then
+				obj:SetPoint("CENTER", UIParent, "CENTER",
+					posX + dx + (obj.randX or 0),
+					posY + dy + (obj.randY or 0))
 			else
-				RecycleText(obj)
+				local cx, cy = obj:GetCenter()
+				if cx and cy then
+					obj.target = UIParent
+					obj:ClearAllPoints()
+					obj:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
+				else
+					RecycleText(obj)
+				end
 			end
 		end
 	end
@@ -1001,9 +1018,6 @@ function SCT:NAME_PLATE_UNIT_REMOVED(_, unit)
 	local guid = nameplateToGUID[unit]
 	nameplateToGUID[unit] = nil
 	if guid then guidToNameplate[guid] = nil end
-	for obj in pairs(liveTexts) do
-		if obj.unit == unit then RecycleText(obj) end
-	end
 end
 
 -----------------------
@@ -1260,6 +1274,12 @@ function SCT:OnEnable()
 			self:RegisterCombatLog()
 		end)
 	end
+
+	C_Timer.After(3, function()
+		if GetCVar and GetCVar("nameplateShowEnemies") == "0" then
+			self:Print("|cFFFF4444Warning:|r Enemy nameplates are disabled! BlizzSCT needs them to display damage numbers. Type |cFF69CCF0/bsct|r to open settings and enable them.")
+		end
+	end)
 end
 
 function SCT:OnDisable()
