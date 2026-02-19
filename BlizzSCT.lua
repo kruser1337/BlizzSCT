@@ -157,6 +157,10 @@ local Defaults = {
 		xSpacing = 1.0,
 		autoSwitch = true,
 		truncateNumbers = true,
+		critExplode = true,
+		critExplodeScale = 2.0,
+		critSoundEnabled = true,
+		critSoundChoice = 1,
 		killSoundEnabled = false,
 		killSoundChoice = 1,  -- Details: Big Gunshot (the "Pikaboo" sound)
 		killSoundVolume = 100,  -- Volume percentage (0-100)
@@ -326,6 +330,91 @@ for i, soundData in ipairs(KILL_SOUND_OPTIONS) do
 end
 
 -----------------------
+-- CRIT SOUNDS --
+-----------------------
+local CRIT_SOUND_OPTIONS = {
+	-- =========================================================================
+	-- WOW BUILT-IN SOUNDS (SoundKit IDs - work on any WoW installation)
+	-- These are the sounds commonly used in WeakAuras for proc/alert feedback
+	-- =========================================================================
+	{ name = "WoW: Heavy Weapon Crit",         sound = 238 },
+	{ name = "WoW: Power Aura Proc",           sound = 23287 },
+	{ name = "WoW: Raid Warning",              sound = 8959 },
+	{ name = "WoW: Raid Boss Whisper",          sound = 37666 },
+	{ name = "WoW: Raid Boss Emote",            sound = 12197 },
+	{ name = "WoW: Ready Check",               sound = 8960 },
+	{ name = "WoW: PvP Queue",                 sound = 8458 },
+	{ name = "WoW: PvP Through Queue",         sound = 8459 },
+	{ name = "WoW: Aggro Warning",             sound = 873 },
+	{ name = "WoW: Quest Complete",            sound = 878 },
+	{ name = "WoW: Level Up",                  sound = 888 },
+	{ name = "WoW: Achievement",               sound = 12891 },
+	{ name = "WoW: Loot Epic",                 sound = 10083 },
+	{ name = "WoW: Map Ping",                  sound = 3175 },
+	{ name = "WoW: Whisper",                   sound = 3081 },
+	{ name = "WoW: Gong",                      sound = 6856 },
+	{ name = "WoW: War Horn",                  sound = 8574 },
+	{ name = "WoW: Dragon Roar",               sound = 12496 },
+	{ name = "WoW: PvP Victory",               sound = 8454 },
+	{ name = "WoW: Loss of Control",            sound = 34468 },
+	{ name = "WoW: Jewelcrafting Finalize",     sound = 10590 },
+	{ name = "WoW: Fishing Reel In",            sound = 3407 },
+
+	-- =========================================================================
+	-- BUNDLED SOUNDS (from addon Sounds folder)
+	-- Short punchy impact sounds ideal for crit feedback
+	-- =========================================================================
+	{ name = "Sharp Punch",                    sound = SOUND_PATH .. "SharpPunch.ogg" },
+	{ name = "Batman Punch",                   sound = SOUND_PATH .. "BatmanPunch.ogg" },
+	{ name = "Blast",                          sound = SOUND_PATH .. "Blast.ogg" },
+	{ name = "Punch",                          sound = SOUND_PATH .. "PUNCH.ogg" },
+	{ name = "Bam",                            sound = SOUND_PATH .. "bam.ogg" },
+	{ name = "Sword Echo",                     sound = SOUND_PATH .. "swordecho.ogg" },
+	{ name = "Bite",                           sound = SOUND_PATH .. "BITE.ogg" },
+	{ name = "Shot",                           sound = SOUND_PATH .. "shot.ogg" },
+	{ name = "Throw Knife",                    sound = SOUND_PATH .. "throwknife.ogg" },
+	{ name = "Double Whoosh",                  sound = SOUND_PATH .. "DoubleWhoosh.ogg" },
+	{ name = "Electric Spark",                 sound = SOUND_PATH .. "ESPARK1.ogg" },
+	{ name = "Arrow Swoosh",                   sound = SOUND_PATH .. "Arrow_Swoosh.ogg" },
+	{ name = "Glass Break",                    sound = SOUND_PATH .. "Glass.mp3" },
+	{ name = "Brass",                          sound = SOUND_PATH .. "Brass.mp3" },
+	{ name = "Fireball",                       sound = SOUND_PATH .. "Fireball.ogg" },
+	{ name = "Thunder",                        sound = SOUND_PATH .. "thunder.ogg" },
+	{ name = "Rocket",                         sound = SOUND_PATH .. "rocket.ogg" },
+	{ name = "Shotgun",                        sound = SOUND_PATH .. "Shotgun.ogg" },
+	{ name = "Synth Chord",                    sound = SOUND_PATH .. "SynthChord.ogg" },
+	{ name = "Temple Bell",                    sound = SOUND_PATH .. "TempleBellHuge.ogg" },
+	{ name = "Boxing Arena",                   sound = SOUND_PATH .. "BoxingArenaSound.ogg" },
+	{ name = "Air Horn",                       sound = SOUND_PATH .. "AirHorn.ogg" },
+}
+
+local CritSoundLabels = {}
+for i, soundData in ipairs(CRIT_SOUND_OPTIONS) do
+	CritSoundLabels[i] = soundData.name
+end
+
+local lastCritSoundTime = 0
+local CRIT_SOUND_COOLDOWN = 0.08
+
+local function PlayCritSound(soundIndex)
+	local now = GetTime()
+	if now - lastCritSoundTime < CRIT_SOUND_COOLDOWN then return end
+	lastCritSoundTime = now
+
+	if not soundIndex or soundIndex < 1 or soundIndex > #CRIT_SOUND_OPTIONS then
+		soundIndex = 1
+	end
+	local soundData = CRIT_SOUND_OPTIONS[soundIndex]
+	if soundData and soundData.sound then
+		if type(soundData.sound) == "number" then
+			PlaySound(soundData.sound, "SFX")
+		else
+			PlaySoundFile(soundData.sound, "SFX")
+		end
+	end
+end
+
+-----------------------
 -- STATE --
 -----------------------
 local playerID
@@ -334,7 +423,6 @@ local guidToNameplate = {}
 local textPool = {}
 local liveTexts = {}
 local alternator = 1
-local lastTargetGUID = nil -- Track the target GUID for kill sound checks
 
 -----------------------
 -- HELPERS --
@@ -430,6 +518,7 @@ local function RecycleText(obj)
 	obj.randY = nil
 	obj.diagDir = nil
 	obj.spiralStart = nil
+	if obj.frame then obj.frame:SetScale(1) end
 	if obj.iconTex then
 		obj.iconTex:Hide()
 		obj.iconTex:ClearAllPoints()
@@ -458,7 +547,10 @@ local function LinearMove(pct, dist)
 end
 
 local function CurvedMove(pct, xDist, top, bot)
-	local x = pct * xDist
+	-- Horizontal: Blizzard-style ease-in drift (1 - cos pattern)
+	-- Text starts centered, slowly drifts outward, then picks up speed
+	local x = (1 - math_cos(pct * math_pi * 0.5)) * xDist
+	-- Vertical: parabolic arc (natural fountain trajectory)
 	local a = 4 * top - 2 * bot
 	local b = 4 * top - bot
 	local y = -a * pct * pct + b * pct
@@ -477,38 +569,97 @@ local function UpdateLoop()
 		if pct >= 1 then
 			RecycleText(obj)
 		else
+			-- Classic WoW crit animation: instant pop at peak, smooth settle, sticky hold
+			local mp = pct
+			local isCritExploding = obj.critical and cfg.critExplode and obj.frame
+			if isCritExploding then
+				local elapsed = now - obj.startAt
+				local peak = cfg.critExplodeScale or 2.0
+				local SETTLE_TIME = 0.30     -- 300ms smooth settle to normal
+				local HOLD_TIME = 0.45       -- 450ms sticky hold
+
+				if elapsed < SETTLE_TIME then
+					local t = elapsed / SETTLE_TIME
+					local ease = t * t * (3 - 2 * t) -- smoothstep
+					obj.frame:SetScale(peak + (1.0 - peak) * ease)
+				else
+					obj.frame:SetScale(1)
+				end
+
+				local holdPct = HOLD_TIME / obj.totalTime
+				if pct < holdPct then
+					mp = 0
+				else
+					mp = (pct - holdPct) / (1 - holdPct)
+				end
+			end
+
 			local dx, dy = 0, 0
 			local animType = obj.animType
+
+			-- Fountain scale pop: original WoW-style text materialization
+			-- Numbers appear slightly small and quickly grow to full size
+			if animType == "fountain" and not isCritExploding and obj.frame then
+				local elapsed = now - obj.startAt
+				local FOUNTAIN_POP = 0.08 -- 80ms pop
+				if elapsed < FOUNTAIN_POP then
+					obj.frame:SetScale(0.7 + 0.3 * (elapsed / FOUNTAIN_POP))
+				end
+			end
+
 			if animType == "rise" then
-				dx, dy = LinearMove(pct, MOVE_DISTANCE)
+				dx, dy = LinearMove(mp, MOVE_DISTANCE)
 			elseif animType == "fall" then
-				dx, dy = LinearMove(pct, -MOVE_DISTANCE)
+				dx, dy = LinearMove(mp, -MOVE_DISTANCE)
 			elseif animType == "fountain" then
-				dx, dy = CurvedMove(pct, obj.curveX, obj.curveTop, obj.curveBottom)
+				dx, dy = CurvedMove(mp, obj.curveX, obj.curveTop, obj.curveBottom)
 			elseif animType == "rain" then
-				_, dy = LinearMove(pct, -obj.dropDist)
+				_, dy = LinearMove(mp, -obj.dropDist)
 				dx = obj.dropX
 				dy = dy + obj.dropY
 			elseif animType == "diagonal" then
-				-- Move diagonally upward (alternating left/right)
-				local dist = EaseLib.OutQuad(pct, 0, DIAGONAL_DIST, 1)
+				local dist = EaseLib.OutQuad(mp, 0, DIAGONAL_DIST, 1)
 				dx = obj.diagDir * dist * 0.7
 				dy = dist
 			elseif animType == "shake" then
-				-- Shake/vibrate in place while rising slightly
-				local shake = (1 - pct) * SHAKE_INTENSITY
-				dx = math_sin(pct * SHAKE_FREQ) * shake
-				dy = EaseLib.OutQuad(pct, 0, 20, 1) + math_cos(pct * SHAKE_FREQ * 1.3) * shake * 0.5
+				local shake = (1 - mp) * SHAKE_INTENSITY
+				dx = math_sin(mp * SHAKE_FREQ) * shake
+				dy = EaseLib.OutQuad(mp, 0, 20, 1) + math_cos(mp * SHAKE_FREQ * 1.3) * shake * 0.5
 			elseif animType == "spiral" then
-				-- Spiral outward in a circular motion
-				local angle = pct * math_pi * 2 * SPIRAL_ROTATIONS + obj.spiralStart
-				local radius = EaseLib.OutQuad(pct, 0, SPIRAL_RADIUS, 1)
+				local angle = mp * math_pi * 2 * SPIRAL_ROTATIONS + obj.spiralStart
+				local radius = EaseLib.OutQuad(mp, 0, SPIRAL_RADIUS, 1)
 				dx = math_cos(angle) * radius
-				dy = math_sin(angle) * radius + (pct * 30) -- slight upward drift
+				dy = math_sin(angle) * radius + (mp * 30)
 			end
-			local alpha = EaseLib.InExpo(pct, 1, -1, 1)
+
+			-- Alpha: crits stay fully opaque during hold, then fade
+			local alpha
+			if isCritExploding then
+				local HOLD_TIME = 0.45
+				local holdPct = HOLD_TIME / obj.totalTime
+				if pct < holdPct then
+					alpha = 1.0
+				else
+					local fadePct = (pct - holdPct) / (1 - holdPct)
+					alpha = EaseLib.InExpo(fadePct, 1, -1, 1)
+				end
+			elseif animType == "fountain" then
+				-- Blizzard-style alpha: numbers stay readable for longer,
+				-- then fade out faster at the end (like original WoW's
+				-- separate FADEOUT_TIME vs SCROLLSPEED)
+				local FADE_START = 0.35
+				if pct < FADE_START then
+					alpha = 1.0
+				else
+					local fadePct = (pct - FADE_START) / (1 - FADE_START)
+					alpha = EaseLib.InExpo(fadePct, 1, -1, 1)
+				end
+			else
+				alpha = EaseLib.InExpo(pct, 1, -1, 1)
+			end
 			alpha = math_max(0, math_min(1, alpha))
 			obj:SetAlpha(alpha)
+
 			local target = obj.target
 			if target and target:IsShown() then
 				obj:SetPoint("CENTER", target, "CENTER",
@@ -564,9 +715,7 @@ end
 -----------------------
 local function ApplyColor(text, school, crit)
 	local hex
-	if crit then
-		hex = "FF4444"
-	elseif SCT.db.global.useSchoolColor and school and DamageColors[school] then
+	if SCT.db.global.useSchoolColor and school and DamageColors[school] then
 		hex = DamageColors[school]
 	else
 		hex = SCT.db.global.fallbackColor
@@ -614,6 +763,11 @@ local function RenderNumber(plate, value, school, crit, spell, isAvoid)
 		end
 	end
 
+	-- Crit sound: plays automatically with crit explode
+	if crit and not isAvoid and cfg.critExplode and cfg.critSoundEnabled then
+		PlayCritSound(cfg.critSoundChoice)
+	end
+
 	local anim = cfg.style
 	if anim == "none" then anim = "fountain" end
 	StartAnimation(obj, anchor, cfg.duration, anim)
@@ -656,11 +810,6 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 	local cfg = SCT.db.global
 	if not cfg.enabled then return end
 	
-	-- Update target GUID when we deal damage (ensures we have current target)
-	if string_find(evt, "_DAMAGE") and srcGUID == playerID then
-		lastTargetGUID = UnitGUID("target")
-	end
-	
 	-- Midnight 12.0+: Bail out if core values are secrets we can't access
 	if not IsValueAccessible(srcGUID) or not IsValueAccessible(dstGUID) or not IsValueAccessible(evt) then
 		return
@@ -671,6 +820,7 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 			local spell, _, _, amt, _, school, _, _, _, crit
 			if string_find(evt, "SWING") then
 				amt, _, school, _, _, _, crit = ...
+				school = "melee"
 			elseif string_find(evt, "SPELL") or string_find(evt, "RANGE") then
 				spell, _, _, amt, _, school, _, _, _, crit = ...
 			else
@@ -716,7 +866,7 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 		local spell, amt, school, crit
 		if string_find(evt, "SWING") then
 			amt, _, school, _, _, _, _, crit = ...
-			school = school or DMG_PHYSICAL
+			school = "melee"
 		elseif string_find(evt, "SPELL") or string_find(evt, "RANGE") then
 			spell, _, _, amt, _, school, _, _, _, crit = ...
 		elseif string_find(evt, "ENVIRONMENTAL") then
@@ -770,9 +920,7 @@ local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _,
 			end
 		end
 		
-		-- Only play sound if it's our kill AND the target was our target
-		-- Check against stored target GUID (more reliable than checking at death time)
-		if isOurKill and dstGUID and lastTargetGUID and dstGUID == lastTargetGUID then
+		if isOurKill then
 			-- Cooldown to prevent rapid sound spam
 			local now = GetTime()
 			if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
@@ -813,13 +961,6 @@ function SCT:PARTY_KILL(unitTarget)
 	-- The PARTY_KILL event fires when we or party members kill something
 	-- unitTarget is the unit that died
 	
-	-- Get the GUID of the dying unit
-	local deadGUID = unitTarget and UnitGUID(unitTarget)
-	if not deadGUID then return end
-	
-	-- Only play sound if the dying unit was our target (check stored target GUID)
-	if not lastTargetGUID or deadGUID ~= lastTargetGUID then return end
-	
 	-- Cooldown to prevent rapid sound spam
 	local now = GetTime()
 	if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
@@ -834,16 +975,11 @@ function SCT:UNIT_DIED(unitToken)
 	local cfg = self.db and self.db.global
 	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
 	
-	if not unitToken then return end
-	
-	-- Get the GUID of the dying unit
-	local guid = UnitGUID(unitToken)
+	-- Check if we were tracking this unit (means we were in combat with it)
+	local guid = unitToken and UnitGUID(unitToken)
 	if not guid then return end
 	
-	-- Only play sound if the dying unit was our target (check stored target GUID)
-	if not lastTargetGUID or guid ~= lastTargetGUID then return end
-	
-	-- Check if we were tracking this unit (means we were in combat with it)
+	-- Only trigger if we had a nameplate for this unit (we were in combat)
 	if not guidToNameplate[guid] then return end
 	
 	-- Cooldown to prevent rapid sound spam
@@ -1063,11 +1199,6 @@ function SCT:ADDON_RESTRICTION_STATE_CHANGED()
 	self:UpdateContentState()
 end
 
-function SCT:PLAYER_TARGET_CHANGED()
-	-- Update the tracked target GUID when target changes
-	lastTargetGUID = UnitGUID("target")
-end
-
 -----------------------
 -- INIT --
 -----------------------
@@ -1082,7 +1213,6 @@ function SCT:OnEnable()
 	playerID = UnitGUID("player")
 	self:RegisterEvent("NAME_PLATE_UNIT_ADDED")
 	self:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-	self:RegisterEvent("PLAYER_TARGET_CHANGED")
 	
 	-- Midnight content detection events
 	if isMidnight then
@@ -1215,6 +1345,48 @@ function SCT:CreateOptionsPanel()
 				min = 1, max = 2.5, step = 0.1,
 				get = function() return self.db.global.critMultiplier end,
 				set = function(_, v) self.db.global.critMultiplier = v end,
+			},
+			critExplode = {
+				order = 16.5, type = "toggle", name = "Crit Pop",
+				desc = "Classic WoW-style critical hit effect. Crits pop in at a large size and smoothly settle to normal with a brief sticky hold.",
+				get = function() return self.db.global.critExplode end,
+				set = function(_, v)
+					self.db.global.critExplode = v
+					if v and not self.db.global.critSoundEnabled then
+						self.db.global.critSoundEnabled = true
+					end
+				end,
+			},
+			critExplodeScale = {
+				order = 16.6, type = "range", name = "Crit Pop Size",
+				desc = "Peak scale of the crit pop. The number appears at this size and smoothly settles to normal.",
+				min = 1.5, max = 3.5, step = 0.1,
+				disabled = function() return not self.db.global.critExplode end,
+				get = function() return self.db.global.critExplodeScale end,
+				set = function(_, v) self.db.global.critExplodeScale = v end,
+			},
+			critSoundEnabled = {
+				order = 16.7, type = "toggle", name = "Crit Impact Sound",
+				desc = "Play a weapon impact sound on critical hits.",
+				disabled = function() return not self.db.global.critExplode end,
+				get = function() return self.db.global.critSoundEnabled end,
+				set = function(_, v) self.db.global.critSoundEnabled = v end,
+			},
+			critSoundChoice = {
+				order = 16.8, type = "select", name = "Impact Sound",
+				desc = "Choose which impact sound plays on critical hits. 'Heavy Weapon Crit' is the original WoW weapon crit impact.",
+				disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
+				values = CritSoundLabels,
+				get = function() return self.db.global.critSoundChoice or 1 end,
+				set = function(_, v) self.db.global.critSoundChoice = v end,
+			},
+			critSoundTest = {
+				order = 16.9, type = "execute", name = "Test Sound",
+				desc = "Preview the selected crit impact sound.",
+				disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
+				func = function()
+					PlayCritSound(self.db.global.critSoundChoice)
+				end,
 			},
 			truncateNumbers = {
 				order = 17, type = "toggle", name = "Truncate Numbers",
