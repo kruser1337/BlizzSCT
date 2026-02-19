@@ -20,11 +20,7 @@ SCT.mainFrame:SetScript("OnEvent", function(self, event, ...)
 	if event == "COMBAT_LOG_EVENT_UNFILTERED" then
 		SCT:COMBAT_LOG_EVENT_UNFILTERED()
 	elseif event == "PARTY_KILL" then
-		-- New Midnight event - use for kill sound
 		SCT:PARTY_KILL(...)
-	elseif event == "UNIT_DIED" then
-		-- New Midnight event - use for kill sound  
-		SCT:UNIT_DIED(...)
 	end
 end)
 
@@ -60,7 +56,19 @@ local string_find = string.find
 local string_sub = string.sub
 local table_insert = table.insert
 local table_remove = table.remove
-local bit_band = bit.band
+local bit_band
+if bit and bit.band then
+	bit_band = bit.band
+else
+	bit_band = function(a, b)
+		local r, p = 0, 1
+		while a > 0 and b > 0 do
+			if a % 2 == 1 and b % 2 == 1 then r = r + p end
+			a, b, p = math_floor(a / 2), math_floor(b / 2), p * 2
+		end
+		return r
+	end
+end
 local GetTime = GetTime
 local UnitGUID = UnitGUID
 local CreateFrame = CreateFrame
@@ -149,24 +157,29 @@ local Defaults = {
 		textOutline = "OUTLINE",
 		displayIcon = true,
 		iconScale = 1.0,
+		iconPosition = "RIGHT",
 		useSchoolColor = true,
 		fallbackColor = "FFFF00",
 		critMultiplier = 1.4,
 		style = "fountain",
 		duration = 1.0,
 		selfDamage = false,
+		showPetDamage = true,
+		minDamage = 0,
 		posX = 0,
 		posY = 0,
 		xSpacing = 1.0,
 		autoSwitch = true,
 		truncateNumbers = true,
 		critExplode = true,
-		critExplodeScale = 2.0,
+		critExplodeScale = 2.8,
+		critShakeIntensity = 100,
+		critHoldTime = 0.85,
 		critSoundEnabled = true,
 		critSoundChoice = 1,
 		killSoundEnabled = false,
-		killSoundChoice = 1,  -- Details: Big Gunshot (the "Pikaboo" sound)
-		killSoundVolume = 100,  -- Volume percentage (0-100)
+		killSoundChoice = 1,
+		killSoundVolume = 100,
 	}
 }
 
@@ -314,15 +327,12 @@ local function PlayKillSound(soundIndex)
 	local soundData = KILL_SOUND_OPTIONS[soundIndex]
 	if soundData and soundData.sound then
 		if type(soundData.sound) == "number" then
-			-- WoW built-in sound kit ID
-			PlaySound(soundData.sound, "SFX")
-		else
-			-- File path
-			PlaySoundFile(soundData.sound, "SFX")
+			pcall(PlaySound, soundData.sound, "SFX")
+		elseif PlaySoundFile then
+			pcall(PlaySoundFile, soundData.sound, "SFX")
 		end
 	else
-		-- Fallback to raid warning
-		PlaySound(8959, "SFX")
+		pcall(PlaySound, 8959, "SFX")
 	end
 end
 
@@ -410,9 +420,9 @@ local function PlayCritSound(soundIndex)
 	local soundData = CRIT_SOUND_OPTIONS[soundIndex]
 	if soundData and soundData.sound then
 		if type(soundData.sound) == "number" then
-			PlaySound(soundData.sound, "SFX")
-		else
-			PlaySoundFile(soundData.sound, "SFX")
+			pcall(PlaySound, soundData.sound, "SFX")
+		elseif PlaySoundFile then
+			pcall(PlaySoundFile, soundData.sound, "SFX")
 		end
 	end
 end
@@ -494,7 +504,9 @@ local function GetText()
 		obj:SetParent(frame)
 		obj.frame = frame
 	end
-	obj:SetFont(GetFontPath(), 16, SCT.db.global.textOutline)
+	local outline = SCT.db and SCT.db.global and SCT.db.global.textOutline
+	if outline == nil then outline = "OUTLINE" end
+	obj:SetFont(GetFontPath(), 16, outline)
 	obj:SetAlpha(1)
 	obj:SetText("")
 	obj:Show()
@@ -507,6 +519,7 @@ local function RecycleText(obj)
 	obj:ClearAllPoints()
 	obj.progress = nil
 	obj.totalTime = nil
+	obj.startAt = nil
 	obj.animType = nil
 	obj.target = nil
 	obj.curveX = nil
@@ -563,30 +576,84 @@ end
 local function UpdateLoop()
 	local now = GetTime()
 	local hasActive = false
+	if not SCT.db then return end
 	local cfg = SCT.db.global
-	local posX, posY = cfg.posX, cfg.posY
-	
+	if not cfg then return end
+	local posX, posY = cfg.posX or 0, cfg.posY or 0
+
 	for obj in pairs(liveTexts) do
 		hasActive = true
+		if not obj.startAt or not obj.totalTime or obj.totalTime <= 0 then
+			RecycleText(obj)
+		else
 		local pct = (now - obj.startAt) / obj.totalTime
 		if pct >= 1 then
 			RecycleText(obj)
 		else
-			-- Classic WoW crit animation: instant pop at peak, smooth settle, sticky hold
 			local mp = pct
 			local isCritExploding = obj.critical and cfg.critExplode and obj.frame
+			local critShakeX, critShakeY = 0, 0
 			if isCritExploding then
 				local elapsed = now - obj.startAt
-				local peak = cfg.critExplodeScale or 2.0
-				local SETTLE_TIME = 0.30     -- 300ms smooth settle to normal
-				local HOLD_TIME = 0.45       -- 450ms sticky hold
+				local peak = cfg.critExplodeScale or 2.8
+				local HOLD_TIME  = cfg.critHoldTime or 0.85
 
-				if elapsed < SETTLE_TIME then
-					local t = elapsed / SETTLE_TIME
-					local ease = t * t * (3 - 2 * t) -- smoothstep
-					obj.frame:SetScale(peak + (1.0 - peak) * ease)
+				local SLAM_IN    = 0.02
+				local RECOIL_END = 0.10
+				local BOUNCE_END = math_min(0.35, HOLD_TIME * 0.41)
+				local PUMP1_AT   = HOLD_TIME * 0.50
+				local PUMP2_AT   = HOLD_TIME * 0.68
+				local PUMP_DUR   = 0.08
+
+				-- PHASE 1: SLAM IN - explode from 200% of peak down to peak
+				if elapsed < SLAM_IN then
+					local t = elapsed / SLAM_IN
+					obj.frame:SetScale(peak * (2.0 - 1.0 * t * t))
+				-- PHASE 2: RECOIL - violent squash below 1.0 (hit-the-wall effect)
+				elseif elapsed < RECOIL_END then
+					local t = (elapsed - SLAM_IN) / (RECOIL_END - SLAM_IN)
+					local squash = 0.55
+					obj.frame:SetScale(peak + (squash - peak) * t * t)
+				-- PHASE 3: ELASTIC BOUNCE - snap back from squash with 3 oscillations
+				elseif elapsed < BOUNCE_END then
+					local t = (elapsed - RECOIL_END) / (BOUNCE_END - RECOIL_END)
+					local envelope = 2 ^ (-7.0 * t)
+					local bounce = math_cos(t * math_pi * 6)
+					local scale = 1.0 + (peak * 0.5) * envelope * bounce
+					obj.frame:SetScale(math_max(0.5, scale))
+				-- PHASE 4: HEARTBEAT DOUBLE-PUMP during hold
+				elseif elapsed < PUMP1_AT + PUMP_DUR and elapsed >= PUMP1_AT then
+					local t = (elapsed - PUMP1_AT) / PUMP_DUR
+					local pump = math_sin(t * math_pi) * 0.15
+					obj.frame:SetScale(1.0 + pump)
+				elseif elapsed < PUMP2_AT + PUMP_DUR and elapsed >= PUMP2_AT then
+					local t = (elapsed - PUMP2_AT) / PUMP_DUR
+					local pump = math_sin(t * math_pi) * 0.10
+					obj.frame:SetScale(1.0 + pump)
 				else
 					obj.frame:SetScale(1)
+				end
+
+				local shakeMul = (cfg.critShakeIntensity or 100) / 100
+				if shakeMul > 0 and elapsed < 0.50 then
+					local decay = (1 - elapsed / 0.50)
+					decay = decay * decay * decay
+					local intensity = decay * 22 * shakeMul
+					-- Primary shake: fast jagged motion
+					local s1 = math_sin(elapsed * 130)
+					local s2 = math_cos(elapsed * 83) * 0.6
+					local s3 = math_sin(elapsed * 47) * 0.3
+					critShakeX = (s1 + s2 + s3) * intensity
+					critShakeY = (math_cos(elapsed * 110) + math_sin(elapsed * 61) * 0.5) * intensity * 0.8
+					if elapsed < 0.06 then
+						local jt = elapsed / 0.06
+						local snap = 30 * shakeMul * (1 - jt * jt * jt)
+						critShakeX = critShakeX + snap * 0.7
+						critShakeY = critShakeY - snap
+					elseif elapsed < 0.20 then
+						local jt = (elapsed - 0.06) / 0.14
+						critShakeY = critShakeY - 14 * shakeMul * (1 - jt * jt)
+					end
 				end
 
 				local holdPct = HOLD_TIME / obj.totalTime
@@ -635,11 +702,10 @@ local function UpdateLoop()
 				dy = math_sin(angle) * radius + (mp * 30)
 			end
 
-			-- Alpha: crits stay fully opaque during hold, then fade
 			local alpha
 			if isCritExploding then
-				local HOLD_TIME = 0.45
-				local holdPct = HOLD_TIME / obj.totalTime
+				local alphaHold = cfg.critHoldTime or 0.85
+				local holdPct = alphaHold / obj.totalTime
 				if pct < holdPct then
 					alpha = 1.0
 				else
@@ -667,17 +733,30 @@ local function UpdateLoop()
 			end
 
 			local target = obj.target
-			if target and target:IsShown() then
-				obj:SetPoint("CENTER", target, "CENTER",
-					posX + dx + (obj.randX or 0),
-					posY + dy + (obj.randY or 0))
+			local targetVisible = false
+			if target and target ~= UIParent then
+				local ok, shown = pcall(target.IsShown, target)
+				targetVisible = ok and shown
+			end
+
+			if targetVisible then
+				local ok = pcall(obj.SetPoint, obj, "CENTER", target, "CENTER",
+					posX + dx + (obj.randX or 0) + critShakeX,
+					posY + dy + (obj.randY or 0) + critShakeY)
+				if not ok then
+					obj.target = UIParent
+					obj:ClearAllPoints()
+					obj:SetPoint("CENTER", UIParent, "CENTER",
+						posX + dx + (obj.randX or 0) + critShakeX,
+						posY + dy + (obj.randY or 0) + critShakeY)
+				end
 			elseif target == UIParent then
 				obj:SetPoint("CENTER", UIParent, "CENTER",
-					posX + dx + (obj.randX or 0),
-					posY + dy + (obj.randY or 0))
+					posX + dx + (obj.randX or 0) + critShakeX,
+					posY + dy + (obj.randY or 0) + critShakeY)
 			else
-				local cx, cy = obj:GetCenter()
-				if cx and cy then
+				local ok, cx, cy = pcall(obj.GetCenter, obj)
+				if ok and cx and cy then
 					obj.target = UIParent
 					obj:ClearAllPoints()
 					obj:SetPoint("CENTER", UIParent, "BOTTOMLEFT", cx, cy)
@@ -686,6 +765,7 @@ local function UpdateLoop()
 				end
 			end
 		end
+		end -- nil guard else
 	end
 	if not hasActive then
 		SCT.mainFrame:SetScript("OnUpdate", nil)
@@ -741,13 +821,15 @@ local function ApplyColor(text, school, crit)
 end
 
 local function RenderNumber(plate, value, school, crit, spell, isAvoid)
+	if not SCT.db then return end
 	local cfg = SCT.db.global
+	if not cfg then return end
 	local anchor = plate
 	if plate == "player" then anchor = UIParent end
 	if not anchor then return end
 
 	local obj = GetText()
-	local size = cfg.textSize
+	local size = cfg.textSize or 22
 	if crit and not isAvoid then
 		size = size * cfg.critMultiplier
 	end
@@ -760,7 +842,9 @@ local function RenderNumber(plate, value, school, crit, spell, isAvoid)
 		output = ApplyColor(FormatNumber(value), school, crit)
 	end
 
-	obj:SetFont(GetFontPath(), size, cfg.textOutline)
+	local outlineVal = cfg.textOutline
+	if outlineVal == nil then outlineVal = "OUTLINE" end
+	obj:SetFont(GetFontPath(), size, outlineVal)
 	obj:SetText(output)
 	obj.height = obj:GetStringHeight()
 	if obj.height <= 0 then obj.height = size end
@@ -774,7 +858,12 @@ local function RenderNumber(plate, value, school, crit, spell, isAvoid)
 			end
 			obj.iconTex:SetTexture(tex)
 			obj.iconTex:SetSize(size * cfg.iconScale, size * cfg.iconScale)
-			obj.iconTex:SetPoint("LEFT", obj, "RIGHT", 2, 0)
+			obj.iconTex:ClearAllPoints()
+			if cfg.iconPosition == "LEFT" then
+				obj.iconTex:SetPoint("RIGHT", obj, "LEFT", -2, 0)
+			else
+				obj.iconTex:SetPoint("LEFT", obj, "RIGHT", 2, 0)
+			end
 			obj.iconTex:SetAlpha(1)
 			obj.iconTex:Show()
 		end
@@ -824,8 +913,9 @@ local function CanDoArithmetic(val)
 end
 
 local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _, ...)
+	if not SCT.db then return end
 	local cfg = SCT.db.global
-	if not cfg.enabled then return end
+	if not cfg or not cfg.enabled then return end
 	
 	-- Midnight 12.0+: Bail out if core values are secrets we can't access
 	if not IsValueAccessible(srcGUID) or not IsValueAccessible(dstGUID) or not IsValueAccessible(evt) then
@@ -859,15 +949,17 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 	end
 
 	local fromPlayer = srcGUID == playerID
-	local fromPet = not fromPlayer and bit_band(srcFlags, UNIT_MINE) > 0
+	local fromPet = not fromPlayer and srcFlags
+		and bit_band(srcFlags, UNIT_MINE) > 0
 		and (bit_band(srcFlags, UNIT_PET) > 0 or bit_band(srcFlags, UNIT_GUARDIAN) > 0)
 
 	if not fromPlayer and not fromPet then return end
+	if fromPet and cfg.showPetDamage == false then return end
 
 	local unit = guidToNameplate[dstGUID]
 	if not unit then return end
-	local plate = C_NamePlate.GetNamePlateForUnit(unit)
-	if not plate then return end
+	local ok, plate = pcall(C_NamePlate.GetNamePlateForUnit, unit)
+	if not ok or not plate then return end
 
 	if string_find(evt, "_MISSED") then
 		local miss
@@ -882,7 +974,7 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 	elseif string_find(evt, "_DAMAGE") then
 		local spell, amt, school, crit
 		if string_find(evt, "SWING") then
-			amt, _, school, _, _, _, _, crit = ...
+			amt, _, school, _, _, _, crit = ...
 			school = "melee"
 		elseif string_find(evt, "SPELL") or string_find(evt, "RANGE") then
 			spell, _, _, amt, _, school, _, _, _, crit = ...
@@ -891,15 +983,13 @@ local function OnCombatEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, 
 		else
 			return
 		end
-		-- Midnight 12.0+: Handle damage amount - may be secret but still displayable
 		if amt then
-			-- Check if we can compare the value (non-secret or accessible)
+			local minDmg = cfg.minDamage or 0
 			if CanDoArithmetic(amt) then
-				if amt > 0 then
+				if amt > 0 and amt >= minDmg then
 					RenderNumber(plate, amt, fromPet and "pet" or school, crit, spell, false)
 				end
 			else
-				-- Secret value: We can't compare but can still display it
 				-- string.format() and FontString:SetText() work with secrets
 				RenderNumber(plate, amt, fromPet and "pet" or school, crit, spell, false)
 			end
@@ -912,8 +1002,9 @@ local lastKillTime = 0
 local KILL_SOUND_COOLDOWN = 0.1 -- Prevent sound spam
 
 local function OnKillEvent(_, evt, _, srcGUID, _, srcFlags, _, dstGUID, _, _, _, ...)
+	if not SCT.db then return end
 	local cfg = SCT.db.global
-	if not cfg.enabled or not cfg.killSoundEnabled then return end
+	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
 	
 	-- Check for UNIT_DIED or PARTY_KILL events
 	if evt == "UNIT_DIED" or evt == "PARTY_KILL" then
@@ -956,17 +1047,21 @@ local function OnCombatLogEvent(...)
 end
 
 function SCT:COMBAT_LOG_EVENT_UNFILTERED()
-	-- Use the appropriate API based on availability
 	local eventInfo
 	if CombatLogGetCurrentEventInfo then
 		eventInfo = CombatLogGetCurrentEventInfo
 	elseif C_CombatLog and C_CombatLog.GetCurrentEventInfo then
-		-- Midnight may move this to C_CombatLog namespace
 		eventInfo = C_CombatLog.GetCurrentEventInfo
 	end
-	
+
 	if eventInfo then
-		OnCombatLogEvent(eventInfo())
+		local ok, err = pcall(OnCombatLogEvent, eventInfo())
+		if not ok and SCT._lastErr ~= err then
+			SCT._lastErr = err
+			if SCT.Print then
+				SCT:Print("|cFFFF4444Error:|r " .. tostring(err))
+			end
+		end
 	end
 end
 
@@ -977,27 +1072,6 @@ function SCT:PARTY_KILL(unitTarget)
 	
 	-- The PARTY_KILL event fires when we or party members kill something
 	-- unitTarget is the unit that died
-	
-	-- Cooldown to prevent rapid sound spam
-	local now = GetTime()
-	if now - lastKillTime < KILL_SOUND_COOLDOWN then return end
-	lastKillTime = now
-	
-	-- Play the kill sound
-	PlayKillSound(cfg.killSoundChoice)
-end
-
--- Midnight 12.0+: New UNIT_DIED event for kill sounds
-function SCT:UNIT_DIED(unitToken)
-	local cfg = self.db and self.db.global
-	if not cfg or not cfg.enabled or not cfg.killSoundEnabled then return end
-	
-	-- Check if we were tracking this unit (means we were in combat with it)
-	local guid = unitToken and UnitGUID(unitToken)
-	if not guid then return end
-	
-	-- Only trigger if we had a nameplate for this unit (we were in combat)
-	if not guidToNameplate[guid] then return end
 	
 	-- Cooldown to prevent rapid sound spam
 	local now = GetTime()
@@ -1076,8 +1150,8 @@ end
 function SCT:SetBlizzardSCT(enabled)
 	local value = enabled and "1" or "0"
 	if SetCVar then
-		SetCVar("floatingCombatTextCombatDamage", value)
-		SetCVar("floatingCombatTextCombatHealing", value)
+		pcall(SetCVar, "floatingCombatTextCombatDamage", value)
+		pcall(SetCVar, "floatingCombatTextCombatHealing", value)
 	end
 end
 
@@ -1246,7 +1320,6 @@ function SCT:OnEnable()
 		-- These are used for kill sound detection
 		pcall(function()
 			self.mainFrame:RegisterEvent("PARTY_KILL")
-			self.mainFrame:RegisterEvent("UNIT_DIED")
 		end)
 		
 		-- Initial content state check
@@ -1276,7 +1349,8 @@ function SCT:OnEnable()
 	end
 
 	C_Timer.After(3, function()
-		if GetCVar and GetCVar("nameplateShowEnemies") == "0" then
+		local ok, val = pcall(function() return GetCVar and GetCVar("nameplateShowEnemies") end)
+		if ok and val == "0" then
 			self:Print("|cFFFF4444Warning:|r Enemy nameplates are disabled! BlizzSCT needs them to display damage numbers. Type |cFF69CCF0/bsct|r to open settings and enable them.")
 		end
 	end)
@@ -1307,353 +1381,481 @@ function SCT:CreateOptionsPanel()
 		spiral = "Spiral",
 	}
 
+	local outlineStyles = {
+		["NONE"] = "None",
+		["OUTLINE"] = "Thin Outline",
+		["THICKOUTLINE"] = "Thick Outline",
+	}
+
+	local iconPositions = {
+		["RIGHT"] = "Right of Text",
+		["LEFT"] = "Left of Text",
+	}
+
 	optionsTable = {
 		name = "BlizzSCT",
 		type = "group",
+		childGroups = "tab",
 		args = {
-			title = {
-				order = 1, type = "header", name = "BlizzSCT Settings",
-			},
-			enabled = {
-				order = 2, type = "toggle", width = "full",
-				name = "Enable",
-				desc = "Toggle floating combat text.",
-				get = function() return self.db.global.enabled end,
-				set = function(_, v)
-					self.db.global.enabled = v
-					if v then self:OnEnable() else self:OnDisable() end
-				end,
-			},
-			demo = {
-				order = 3, type = "execute", width = "full",
-				name = "|cFF00FF00\226\150\186 Test (5 seconds)|r",
-				desc = "Preview with current settings.",
-				func = function() self:Demo() end,
-			},
-			spacer1 = { order = 10, type = "description", name = "" },
+			-- =====================================================================
+			-- TAB 1: GENERAL
+			-- =====================================================================
+			general = {
+				order = 1, type = "group", name = "General",
+				args = {
+					enabled = {
+						order = 1, type = "toggle", width = "full",
+						name = "|cFF00FF00Enable BlizzSCT|r",
+						desc = "Toggle floating combat text on or off.",
+						get = function() return self.db.global.enabled end,
+						set = function(_, v)
+							self.db.global.enabled = v
+							if v then self:OnEnable() else self:OnDisable() end
+						end,
+					},
+					demo = {
+						order = 2, type = "execute",
+						name = "Test (5 seconds)",
+						desc = "Preview damage numbers with current settings.",
+						func = function() self:Demo() end,
+					},
+					sp0 = { order = 5, type = "description", name = "\n" },
 
-			lookHeader = {
-				order = 11, type = "header", name = "Appearance",
+					filterHeader = {
+						order = 10, type = "header", name = "Filtering",
+					},
+					selfDamage = {
+						order = 11, type = "toggle",
+						name = "Show Damage Taken",
+						desc = "Display damage you receive at screen center.",
+						get = function() return self.db.global.selfDamage end,
+						set = function(_, v) self.db.global.selfDamage = v end,
+					},
+					showPetDamage = {
+						order = 12, type = "toggle",
+						name = "Show Pet/Guardian Damage",
+						desc = "Display damage dealt by your pets and guardians on nameplates.",
+						get = function() return self.db.global.showPetDamage end,
+						set = function(_, v) self.db.global.showPetDamage = v end,
+					},
+					truncateNumbers = {
+						order = 13, type = "toggle",
+						name = "Shorten Large Numbers",
+						desc = "Truncate numbers (e.g. 1234 → 1.2k, 1500000 → 1.5m).",
+						get = function() return self.db.global.truncateNumbers end,
+						set = function(_, v) self.db.global.truncateNumbers = v end,
+					},
+					minDamage = {
+						order = 14, type = "range", name = "Minimum Damage",
+						desc = "Hide damage numbers below this value. Set to 0 to show everything.",
+						min = 0, max = 5000, softMax = 500, step = 1, bigStep = 10,
+						get = function() return self.db.global.minDamage end,
+						set = function(_, v) self.db.global.minDamage = v end,
+					},
+				},
 			},
-			textSize = {
-				order = 12, type = "range", name = "Text Size",
-				min = 10, max = 48, step = 1,
-				get = function() return self.db.global.textSize end,
-				set = function(_, v) self.db.global.textSize = v end,
-			},
-			textFont = {
-				order = 13, type = "select", name = "Font",
-				dialogControl = "LSM30_Font",
-				values = AceGUIWidgetLSMlists.font,
-				get = function() return self.db.global.textFont end,
-				set = function(_, v) self.db.global.textFont = v end,
-			},
-			useSchoolColor = {
-				order = 14, type = "toggle", name = "Color by School",
-				get = function() return self.db.global.useSchoolColor end,
-				set = function(_, v) self.db.global.useSchoolColor = v end,
-			},
-			fallbackColor = {
-				order = 15, type = "color", name = "Default Color",
-				hasAlpha = false,
-				disabled = function() return self.db.global.useSchoolColor end,
-				get = function() return RGBFromHex(self.db.global.fallbackColor) end,
-				set = function(_, r, g, b) self.db.global.fallbackColor = HexFromRGB(r, g, b) end,
-			},
-			critMultiplier = {
-				order = 16, type = "range", name = "Crit Scale",
-				min = 1, max = 2.5, step = 0.1,
-				get = function() return self.db.global.critMultiplier end,
-				set = function(_, v) self.db.global.critMultiplier = v end,
-			},
-			critExplode = {
-				order = 16.5, type = "toggle", name = "Crit Pop",
-				desc = "Classic WoW-style critical hit effect. Crits pop in at a large size and smoothly settle to normal with a brief sticky hold.",
-				get = function() return self.db.global.critExplode end,
-				set = function(_, v)
-					self.db.global.critExplode = v
-					if v and not self.db.global.critSoundEnabled then
-						self.db.global.critSoundEnabled = true
-					end
-				end,
-			},
-			critExplodeScale = {
-				order = 16.6, type = "range", name = "Crit Pop Size",
-				desc = "Peak scale of the crit pop. The number appears at this size and smoothly settles to normal.",
-				min = 1.5, max = 3.5, step = 0.1,
-				disabled = function() return not self.db.global.critExplode end,
-				get = function() return self.db.global.critExplodeScale end,
-				set = function(_, v) self.db.global.critExplodeScale = v end,
-			},
-			critSoundEnabled = {
-				order = 16.7, type = "toggle", name = "Crit Impact Sound",
-				desc = "Play a weapon impact sound on critical hits.",
-				disabled = function() return not self.db.global.critExplode end,
-				get = function() return self.db.global.critSoundEnabled end,
-				set = function(_, v) self.db.global.critSoundEnabled = v end,
-			},
-			critSoundChoice = {
-				order = 16.8, type = "select", name = "Impact Sound",
-				desc = "Choose which impact sound plays on critical hits. 'Heavy Weapon Crit' is the original WoW weapon crit impact.",
-				disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
-				values = CritSoundLabels,
-				get = function() return self.db.global.critSoundChoice or 1 end,
-				set = function(_, v) self.db.global.critSoundChoice = v end,
-			},
-			critSoundTest = {
-				order = 16.9, type = "execute", name = "Test Sound",
-				desc = "Preview the selected crit impact sound.",
-				disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
-				func = function()
-					PlayCritSound(self.db.global.critSoundChoice)
-				end,
-			},
-			truncateNumbers = {
-				order = 17, type = "toggle", name = "Truncate Numbers",
-				desc = "Shorten large numbers (e.g., 1234 becomes 1.2K, 1500000 becomes 1.5M).",
-				get = function() return self.db.global.truncateNumbers end,
-				set = function(_, v) self.db.global.truncateNumbers = v end,
-			},
-			spacer2 = { order = 20, type = "description", name = "" },
 
-			iconHeader = {
-				order = 21, type = "header", name = "Icons",
-			},
-			displayIcon = {
-				order = 22, type = "toggle", name = "Show Spell Icons",
-				get = function() return self.db.global.displayIcon end,
-				set = function(_, v) self.db.global.displayIcon = v end,
-			},
-			iconScale = {
-				order = 23, type = "range", name = "Icon Size",
-				min = 0.5, max = 2, step = 0.1, isPercent = true,
-				disabled = function() return not self.db.global.displayIcon end,
-				get = function() return self.db.global.iconScale end,
-				set = function(_, v) self.db.global.iconScale = v end,
-			},
-			spacer3 = { order = 30, type = "description", name = "" },
+			-- =====================================================================
+			-- TAB 2: APPEARANCE
+			-- =====================================================================
+			appearance = {
+				order = 2, type = "group", name = "Appearance",
+				args = {
+					textHeader = {
+						order = 1, type = "header", name = "Text",
+					},
+					textFont = {
+						order = 2, type = "select", name = "Font",
+						desc = "Font used for damage numbers. Install SharedMedia fonts for more choices.",
+						dialogControl = "LSM30_Font",
+						values = function() return AceGUIWidgetLSMlists and AceGUIWidgetLSMlists.font or {} end,
+						get = function() return self.db.global.textFont end,
+						set = function(_, v) self.db.global.textFont = v end,
+					},
+					textSize = {
+						order = 3, type = "range", name = "Base Text Size",
+						desc = "Size of non-critical damage numbers.",
+						min = 8, max = 60, step = 1,
+						get = function() return self.db.global.textSize end,
+						set = function(_, v) self.db.global.textSize = v end,
+					},
+					textOutline = {
+						order = 4, type = "select", name = "Text Outline",
+						desc = "Outline style for better readability against backgrounds.",
+						values = outlineStyles,
+						get = function()
+							local v = self.db.global.textOutline
+							if not v or v == "" then return "NONE" end
+							return v
+						end,
+						set = function(_, v)
+							self.db.global.textOutline = v == "NONE" and "" or v
+						end,
+					},
+					sp1 = { order = 10, type = "description", name = "\n" },
 
-			motionHeader = {
-				order = 31, type = "header", name = "Animation",
-			},
-			style = {
-				order = 32, type = "select", name = "Style",
-				values = styles,
-				get = function() return self.db.global.style end,
-				set = function(_, v) self.db.global.style = v end,
-			},
-			duration = {
-				order = 33, type = "range", name = "Duration (sec)",
-				min = 0.5, max = 3, step = 0.1,
-				get = function() return self.db.global.duration end,
-				set = function(_, v) self.db.global.duration = v end,
-			},
-			spacer4 = { order = 40, type = "description", name = "" },
+					colorHeader = {
+						order = 11, type = "header", name = "Colors",
+					},
+					useSchoolColor = {
+						order = 12, type = "toggle", name = "Color by Damage School",
+						desc = "Color numbers based on their magic school (fire = orange, frost = blue, etc).",
+						get = function() return self.db.global.useSchoolColor end,
+						set = function(_, v) self.db.global.useSchoolColor = v end,
+					},
+					fallbackColor = {
+						order = 13, type = "color", name = "Default Color",
+						desc = "Color used when school coloring is off or for unrecognized schools.",
+						hasAlpha = false,
+						disabled = function() return self.db.global.useSchoolColor end,
+						get = function() return RGBFromHex(self.db.global.fallbackColor) end,
+						set = function(_, r, g, b) self.db.global.fallbackColor = HexFromRGB(r, g, b) end,
+					},
+					sp2 = { order = 20, type = "description", name = "\n" },
 
-			posHeader = {
-				order = 41, type = "header", name = "Position",
+					iconHeader = {
+						order = 21, type = "header", name = "Spell Icons",
+					},
+					displayIcon = {
+						order = 22, type = "toggle", name = "Show Spell Icons",
+						desc = "Display the spell icon next to damage numbers.",
+						get = function() return self.db.global.displayIcon end,
+						set = function(_, v) self.db.global.displayIcon = v end,
+					},
+					iconScale = {
+						order = 23, type = "range", name = "Icon Size",
+						desc = "Scale of spell icons relative to text size.",
+						min = 0.3, max = 3.0, step = 0.1, isPercent = true,
+						disabled = function() return not self.db.global.displayIcon end,
+						get = function() return self.db.global.iconScale end,
+						set = function(_, v) self.db.global.iconScale = v end,
+					},
+					iconPosition = {
+						order = 24, type = "select", name = "Icon Position",
+						desc = "Which side of the text the spell icon appears on.",
+						values = iconPositions,
+						disabled = function() return not self.db.global.displayIcon end,
+						get = function() return self.db.global.iconPosition or "RIGHT" end,
+						set = function(_, v) self.db.global.iconPosition = v end,
+					},
+				},
 			},
-			posX = {
-				order = 42, type = "range", name = "X Offset",
-				min = -100, max = 100, step = 1,
-				get = function() return self.db.global.posX end,
-				set = function(_, v) self.db.global.posX = v end,
-			},
-			posY = {
-				order = 43, type = "range", name = "Y Offset",
-				min = -100, max = 100, step = 1,
-				get = function() return self.db.global.posY end,
-				set = function(_, v) self.db.global.posY = v end,
-			},
-			xSpacing = {
-				order = 44, type = "range", name = "X Spacing",
-				desc = "Horizontal spread between damage numbers.",
-				min = 0.1, max = 3.0, step = 0.1,
-				get = function() return self.db.global.xSpacing end,
-				set = function(_, v) self.db.global.xSpacing = v end,
-			},
-			spacer5 = { order = 50, type = "description", name = "" },
 
-			extraHeader = {
-				order = 51, type = "header", name = "Extra",
-			},
-			selfDamage = {
-				order = 52, type = "toggle", width = "full",
-				name = "Show Damage Taken",
-				desc = "Show damage you receive on screen center.",
-				get = function() return self.db.global.selfDamage end,
-				set = function(_, v) self.db.global.selfDamage = v end,
-			},
-			spacer5b = { order = 53, type = "description", name = "" },
-			
-			killSoundHeader = {
-				order = 54, type = "header", name = "Kill Sound",
-			},
-			killSoundEnabled = {
-				order = 55, type = "toggle", width = "full",
-				name = "Enable Kill Sound",
-				desc = "Play a sound effect when you kill an enemy.",
-				get = function() return self.db.global.killSoundEnabled end,
-				set = function(_, v) self.db.global.killSoundEnabled = v end,
-			},
-			killSoundChoice = {
-				order = 56, type = "select", name = "Sound Effect",
-				desc = "Choose which sound to play on kills. All sounds are WoW built-in and work on any installation.",
-				disabled = function() return not self.db.global.killSoundEnabled end,
-				values = KillSoundLabels,
-				get = function() return self.db.global.killSoundChoice or 1 end,
-				set = function(_, v) self.db.global.killSoundChoice = v end,
-			},
-			killSoundTest = {
-				order = 57, type = "execute", name = "Test Sound",
-				desc = "Preview the selected kill sound.",
-				disabled = function() return not self.db.global.killSoundEnabled end,
-				func = function()
-					PlayKillSound(self.db.global.killSoundChoice)
-				end,
-			},
-			killSoundVolume = {
-				order = 58, type = "range", name = "Volume",
-				desc = "Kill sound volume preference (0-100%).\n\n" ..
-					"|cFFAAAAAANote:|r WoW's sound system doesn't support per-addon volume control. " ..
-					"Kill sounds use the SFX channel. To adjust volume, go to:\n" ..
-					"|cFF69CCF0System → Sound → Sound Effects|r\n\n" ..
-					"This setting stores your preference for future reference.",
-				min = 0, max = 100, step = 1,
-				isPercent = false,
-				disabled = function() return not self.db.global.killSoundEnabled end,
-				get = function() return self.db.global.killSoundVolume or 100 end,
-				set = function(_, v) 
-					self.db.global.killSoundVolume = v
-				end,
-			},
-			spacer6 = { order = 60, type = "description", name = "\n" },
+			-- =====================================================================
+			-- TAB 3: ANIMATION
+			-- =====================================================================
+			animation = {
+				order = 3, type = "group", name = "Animation",
+				args = {
+					styleHeader = {
+						order = 1, type = "header", name = "Movement",
+					},
+					style = {
+						order = 2, type = "select", name = "Animation Style",
+						desc = "How damage numbers move after appearing.",
+						values = styles,
+						get = function() return self.db.global.style end,
+						set = function(_, v) self.db.global.style = v end,
+					},
+					duration = {
+						order = 3, type = "range", name = "Duration (seconds)",
+						desc = "Total lifespan of each damage number from appear to fade-out.",
+						min = 0.5, max = 4.0, step = 0.1,
+						get = function() return self.db.global.duration end,
+						set = function(_, v) self.db.global.duration = v end,
+					},
+					xSpacing = {
+						order = 4, type = "range", name = "Horizontal Spread",
+						desc = "How far numbers spread left/right in fountain mode.",
+						min = 0.1, max = 3.0, step = 0.1,
+						get = function() return self.db.global.xSpacing end,
+						set = function(_, v) self.db.global.xSpacing = v end,
+					},
+					sp1 = { order = 10, type = "description", name = "\n" },
 
-			tutorialHeader = {
-				order = 61, type = "header", name = "Quick Setup",
+					posHeader = {
+						order = 11, type = "header", name = "Position Offset",
+					},
+					posDesc = {
+						order = 12, type = "description",
+						name = "|cFFAAAAAAAAdjust where numbers appear relative to the nameplate center.|r",
+					},
+					posX = {
+						order = 13, type = "range", name = "X Offset",
+						desc = "Horizontal offset (negative = left, positive = right).",
+						min = -100, max = 100, step = 1,
+						get = function() return self.db.global.posX end,
+						set = function(_, v) self.db.global.posX = v end,
+					},
+					posY = {
+						order = 14, type = "range", name = "Y Offset",
+						desc = "Vertical offset (negative = down, positive = up).",
+						min = -100, max = 100, step = 1,
+						get = function() return self.db.global.posY end,
+						set = function(_, v) self.db.global.posY = v end,
+					},
+				},
 			},
-			tutorialDesc = {
-				order = 62, type = "description", width = "full",
-				name = "|cFFAAAAAA" .. (isMidnight 
-					and "In WoW Midnight, combat log access is restricted. Enable Blizzard's built-in SCT below as an alternative."
-					or "BlizzSCT requires enemy nameplates to be visible. Use the buttons below to configure your game settings.") .. "|r\n",
+
+			-- =====================================================================
+			-- TAB 4: CRITICAL HITS
+			-- =====================================================================
+			crits = {
+				order = 4, type = "group", name = "Critical Hits",
+				args = {
+					critHeader = {
+						order = 1, type = "header", name = "Crit Appearance",
+					},
+					critMultiplier = {
+						order = 2, type = "range", name = "Crit Text Scale",
+						desc = "How much bigger crit text is compared to normal hits.",
+						min = 1.0, max = 3.0, step = 0.1,
+						get = function() return self.db.global.critMultiplier end,
+						set = function(_, v) self.db.global.critMultiplier = v end,
+					},
+					sp1 = { order = 5, type = "description", name = "\n" },
+
+					animHeader = {
+						order = 10, type = "header", name = "Crit Impact Animation",
+					},
+					critExplode = {
+						order = 11, type = "toggle", width = "full",
+						name = "|cFFFF8000Enable Crit Pop|r",
+						desc = "Epic slam-in animation for crits: the number explodes onto the screen, recoils, bounces elastically, pulses with a heartbeat, and shakes on impact.",
+						get = function() return self.db.global.critExplode end,
+						set = function(_, v) self.db.global.critExplode = v end,
+					},
+					critExplodeScale = {
+						order = 12, type = "range", name = "Slam Size",
+						desc = "Peak scale of the initial slam. Higher = bigger visual explosion.",
+						min = 1.5, max = 5.0, step = 0.1,
+						disabled = function() return not self.db.global.critExplode end,
+						get = function() return self.db.global.critExplodeScale end,
+						set = function(_, v) self.db.global.critExplodeScale = v end,
+					},
+					critShakeIntensity = {
+						order = 13, type = "range", name = "Shake Intensity",
+						desc = "How violently the number shakes on impact. Set to 0 to disable shake entirely.",
+						min = 0, max = 200, step = 5, isPercent = false,
+						disabled = function() return not self.db.global.critExplode end,
+						get = function() return self.db.global.critShakeIntensity end,
+						set = function(_, v) self.db.global.critShakeIntensity = v end,
+					},
+					critHoldTime = {
+						order = 14, type = "range", name = "Hold Duration (seconds)",
+						desc = "How long the crit number stays in place before it starts drifting and fading.",
+						min = 0.2, max = 2.0, step = 0.05,
+						disabled = function() return not self.db.global.critExplode end,
+						get = function() return self.db.global.critHoldTime end,
+						set = function(_, v) self.db.global.critHoldTime = v end,
+					},
+					sp2 = { order = 20, type = "description", name = "\n" },
+
+					soundHeader = {
+						order = 21, type = "header", name = "Crit Sound",
+					},
+					critSoundEnabled = {
+						order = 22, type = "toggle", name = "Enable Crit Sound",
+						desc = "Play a sound effect when you land a critical hit.",
+						disabled = function() return not self.db.global.critExplode end,
+						get = function() return self.db.global.critSoundEnabled end,
+						set = function(_, v) self.db.global.critSoundEnabled = v end,
+					},
+					critSoundChoice = {
+						order = 23, type = "select", name = "Sound Effect",
+						desc = "Choose the impact sound for critical hits.",
+						disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
+						values = CritSoundLabels,
+						get = function() return self.db.global.critSoundChoice or 1 end,
+						set = function(_, v) self.db.global.critSoundChoice = v end,
+					},
+					critSoundTest = {
+						order = 24, type = "execute", name = "Preview",
+						desc = "Play the selected crit sound.",
+						disabled = function() return not self.db.global.critExplode or not self.db.global.critSoundEnabled end,
+						func = function() PlayCritSound(self.db.global.critSoundChoice) end,
+					},
+				},
 			},
-			setupCVarsButton = {
-				order = 62.5, type = "execute", width = "full",
-				name = "|cFF00FF00✓ Setup CVars (Disable Double SCT)|r",
-				desc = "Automatically configure all CVars to prevent Blizzard's Floating Combat Text from showing duplicate numbers. This will:\n" ..
-					"- Disable Blizzard's Floating Combat Text (damage & healing)\n" ..
-					"- Disable pet damage text\n" ..
-					"- Enable enemy nameplates (required for BlizzSCT)",
-				func = function()
-					self:SetupCVarsForBlizzSCT()
-				end,
+
+			-- =====================================================================
+			-- TAB 5: SOUNDS
+			-- =====================================================================
+			sounds = {
+				order = 5, type = "group", name = "Kill Sound",
+				args = {
+					killHeader = {
+						order = 1, type = "header", name = "Kill Sound Effect",
+					},
+					killDesc = {
+						order = 2, type = "description",
+						name = "|cFFAAAAAAPlay a satisfying sound effect when you kill an enemy.|r\n",
+					},
+					killSoundEnabled = {
+						order = 3, type = "toggle", width = "full",
+						name = "|cFFFF4444Enable Kill Sound|r",
+						desc = "Play a sound effect when you kill an enemy.",
+						get = function() return self.db.global.killSoundEnabled end,
+						set = function(_, v) self.db.global.killSoundEnabled = v end,
+					},
+					killSoundChoice = {
+						order = 4, type = "select", name = "Sound Effect",
+						desc = "Choose which sound plays on kills.",
+						disabled = function() return not self.db.global.killSoundEnabled end,
+						values = KillSoundLabels,
+						get = function() return self.db.global.killSoundChoice or 1 end,
+						set = function(_, v) self.db.global.killSoundChoice = v end,
+					},
+					killSoundTest = {
+						order = 5, type = "execute", name = "Preview",
+						desc = "Play the selected kill sound.",
+						disabled = function() return not self.db.global.killSoundEnabled end,
+						func = function() PlayKillSound(self.db.global.killSoundChoice) end,
+					},
+					killSoundVolume = {
+						order = 6, type = "range", name = "Volume Note",
+						desc = "Kill sounds use the SFX channel. Adjust volume in:\n|cFF69CCF0System → Sound → Sound Effects|r",
+						min = 0, max = 100, step = 1,
+						disabled = function() return not self.db.global.killSoundEnabled end,
+						get = function() return self.db.global.killSoundVolume or 100 end,
+						set = function(_, v) self.db.global.killSoundVolume = v end,
+					},
+				},
 			},
-			nameplatesToggle = {
-				order = 63, type = "toggle", width = "full",
-				name = "|cFF69CCF0Enemy Nameplates|r",
-				desc = "Toggle enemy nameplates visibility (required for BlizzSCT to work).",
-				get = function() return GetCVar("nameplateShowEnemies") == "1" end,
-				set = function(_, v)
-					SetCVar("nameplateShowEnemies", v and "1" or "0")
-					if v then
-						self:Print("|cFF00FF00Enemy nameplates enabled.|r")
-					else
-						self:Print("|cFFFF6600Enemy nameplates disabled.|r BlizzSCT needs nameplates to display damage.")
-					end
-				end,
-			},
-			blizzardSctToggle = {
-				order = 64, type = "toggle", width = "full",
-				name = "|cFFFFD100Blizzard Floating Combat Text|r",
-				desc = "Toggle Blizzard's built-in floating combat text. " .. (isMidnight and "|cFF00FF00Recommended for Midnight.|r" or "You may want to disable this to avoid duplicate numbers."),
-				get = function() return GetCVar("floatingCombatTextCombatDamage") == "1" end,
-				set = function(_, v)
-					SetCVar("floatingCombatTextCombatDamage", v and "1" or "0")
-					if v then
-						self:Print("|cFF00FF00Blizzard Floating Combat Text enabled.|r")
-					else
-						self:Print("|cFFFF6600Blizzard Floating Combat Text disabled.|r")
-					end
-				end,
-			},
-			blizzardSctHealingToggle = {
-				order = 65, type = "toggle", width = "full",
-				name = "|cFF00FF00Blizzard Floating Combat Text (Healing)|r",
-				desc = "Toggle Blizzard's built-in floating combat text for healing.",
-				get = function() return GetCVar("floatingCombatTextCombatHealing") == "1" end,
-				set = function(_, v)
-					SetCVar("floatingCombatTextCombatHealing", v and "1" or "0")
-					if v then
-						self:Print("|cFF00FF00Blizzard Healing Text enabled.|r")
-					else
-						self:Print("|cFFFF6600Blizzard Healing Text disabled.|r")
-					end
-				end,
-			},
-			spacer7 = { order = 70, type = "description", name = "\n", hidden = function() return not isMidnight end },
-			
-			autoSwitchHeader = {
-				order = 71, type = "header", name = "Midnight Auto-Switch",
-				hidden = function() return not isMidnight end,
-			},
-			autoSwitchDesc = {
-				order = 72, type = "description", width = "full",
-				name = "|cFFAAAAAAAAutomatic content detection for WoW Midnight. When enabled, BlizzSCT will:\n" ..
-					"- |cFF00FF00Activate|r in solo content (open world, quests, delves)\n" ..
-					"- |cFFFF6600Deactivate|r in restricted content (raids, M+, PvP)\n" ..
-					"- Automatically toggle Blizzard's SCT as a replacement|r\n",
-				hidden = function() return not isMidnight end,
-			},
-			autoSwitch = {
-				order = 73, type = "toggle", width = "full",
-				name = "|cFF69CCF0Enable Auto-Switch|r",
-				desc = "Automatically switch between BlizzSCT and Blizzard SCT based on content type.",
-				hidden = function() return not isMidnight end,
-				get = function() return self.db.global.autoSwitch end,
-				set = function(_, v)
-					self.db.global.autoSwitch = v
-					if v then
-						self:Print("|cFF00FF00Auto-Switch enabled.|r BlizzSCT will now automatically switch based on content.")
-						lastContentState = nil -- Reset to trigger update
-						self:UpdateContentState()
-					else
-						self:Print("|cFFFF6600Auto-Switch disabled.|r You can manually control BlizzSCT and Blizzard SCT above.")
-						-- Re-register combat log when disabled
-						self:RegisterCombatLog()
-					end
-				end,
-			},
-			contentStatus = {
-				order = 74, type = "description", width = "full",
-				name = function()
-					if not isMidnight then return "" end
-					if isContentBlocked then
-						return "\n|cFFFF6600Current Status:|r Restricted content detected. Using Blizzard SCT.\n"
-					else
-						return "\n|cFF00FF00Current Status:|r Solo content. BlizzSCT active.\n"
-					end
-				end,
-				hidden = function() return not isMidnight end,
-			},
-			midnightWarning = {
-				order = 80, type = "description", width = "full",
-				name = isMidnight and "\n|cFFFF6600⚠ Midnight Notice:|r Combat log access is restricted in raids, M+, and PvP. BlizzSCT automatically handles this when Auto-Switch is enabled.\n" or "",
-				hidden = function() return not isMidnight end,
+
+			-- =====================================================================
+			-- TAB 6: GAME SETTINGS
+			-- =====================================================================
+			gameSettings = {
+				order = 6, type = "group", name = "Game Settings",
+				args = {
+					setupHeader = {
+						order = 1, type = "header", name = "Quick Setup",
+					},
+					setupDesc = {
+						order = 2, type = "description", width = "full",
+						name = "|cFFAAAAAA" .. (isMidnight
+							and "In WoW Midnight, combat log access is restricted in group content."
+							or "BlizzSCT requires enemy nameplates. Use the controls below to configure your game.") .. "|r\n",
+					},
+					setupCVarsButton = {
+						order = 3, type = "execute", width = "full",
+						name = "|cFF00FF00Setup CVars (Disable Double SCT)|r",
+						desc = "Automatically configure CVars:\n- Disable Blizzard Floating Combat Text\n- Enable enemy nameplates",
+						func = function() self:SetupCVarsForBlizzSCT() end,
+					},
+					sp1 = { order = 5, type = "description", name = "\n" },
+
+					toggleHeader = {
+						order = 10, type = "header", name = "Blizzard Settings",
+					},
+					nameplatesToggle = {
+						order = 11, type = "toggle", width = "full",
+						name = "Enemy Nameplates",
+						desc = "Toggle enemy nameplates (required for BlizzSCT).",
+						get = function()
+							local ok, val = pcall(GetCVar, "nameplateShowEnemies")
+							return ok and val == "1"
+						end,
+						set = function(_, v)
+							pcall(SetCVar, "nameplateShowEnemies", v and "1" or "0")
+							self:Print(v and "|cFF00FF00Enemy nameplates enabled.|r" or "|cFFFF6600Enemy nameplates disabled.|r")
+						end,
+					},
+					blizzardSctToggle = {
+						order = 12, type = "toggle", width = "full",
+						name = "Blizzard Damage Text",
+						desc = "Toggle Blizzard's built-in floating combat text for damage.",
+						get = function()
+							local ok, val = pcall(GetCVar, "floatingCombatTextCombatDamage")
+							return ok and val == "1"
+						end,
+						set = function(_, v)
+							pcall(SetCVar, "floatingCombatTextCombatDamage", v and "1" or "0")
+							self:Print(v and "|cFF00FF00Blizzard damage text enabled.|r" or "|cFFFF6600Blizzard damage text disabled.|r")
+						end,
+					},
+					blizzardSctHealingToggle = {
+						order = 13, type = "toggle", width = "full",
+						name = "Blizzard Healing Text",
+						desc = "Toggle Blizzard's built-in floating combat text for healing.",
+						get = function()
+							local ok, val = pcall(GetCVar, "floatingCombatTextCombatHealing")
+							return ok and val == "1"
+						end,
+						set = function(_, v)
+							pcall(SetCVar, "floatingCombatTextCombatHealing", v and "1" or "0")
+							self:Print(v and "|cFF00FF00Blizzard healing text enabled.|r" or "|cFFFF6600Blizzard healing text disabled.|r")
+						end,
+					},
+					sp2 = { order = 20, type = "description", name = "\n", hidden = function() return not isMidnight end },
+
+					autoSwitchHeader = {
+						order = 21, type = "header", name = "Midnight Auto-Switch",
+						hidden = function() return not isMidnight end,
+					},
+					autoSwitchDesc = {
+						order = 22, type = "description", width = "full",
+						name = "|cFFAAAAAAAAutomatic content detection for WoW Midnight:\n" ..
+							"- |cFF00FF00Active|r in solo content (open world, quests, delves)\n" ..
+							"- |cFFFF6600Disabled|r in restricted content (raids, M+, PvP)\n" ..
+							"- Automatically toggles Blizzard's SCT as needed|r\n",
+						hidden = function() return not isMidnight end,
+					},
+					autoSwitch = {
+						order = 23, type = "toggle", width = "full",
+						name = "Enable Auto-Switch",
+						desc = "Automatically switch between BlizzSCT and Blizzard SCT by content type.",
+						hidden = function() return not isMidnight end,
+						get = function() return self.db.global.autoSwitch end,
+						set = function(_, v)
+							self.db.global.autoSwitch = v
+							if v then
+								self:Print("|cFF00FF00Auto-Switch enabled.|r")
+								lastContentState = nil
+								self:UpdateContentState()
+							else
+								self:Print("|cFFFF6600Auto-Switch disabled.|r")
+								self:RegisterCombatLog()
+							end
+						end,
+					},
+					contentStatus = {
+						order = 24, type = "description", width = "full",
+						name = function()
+							if not isMidnight then return "" end
+							if isContentBlocked then
+								return "\n|cFFFF6600Status:|r Restricted content — using Blizzard SCT.\n"
+							else
+								return "\n|cFF00FF00Status:|r Solo content — BlizzSCT active.\n"
+							end
+						end,
+						hidden = function() return not isMidnight end,
+					},
+				},
 			},
 		},
 	}
 
 	LibStub("AceConfigRegistry-3.0"):RegisterOptionsTable(ADDON_ID, optionsTable)
-	optionsFrame = LibStub("AceConfigDialog-3.0"):AddToBlizOptions(ADDON_ID, "BlizzSCT")
+	local ok, result = pcall(function()
+		return LibStub("AceConfigDialog-3.0"):AddToBlizOptions(ADDON_ID, "BlizzSCT")
+	end)
+	if ok then
+		optionsFrame = result
+	end
 end
 
 function SCT:ShowOptions()
+	local ok, err
 	if Settings and Settings.OpenToCategory then
-		Settings.OpenToCategory("BlizzSCT")
+		ok, err = pcall(Settings.OpenToCategory, "BlizzSCT")
 	elseif InterfaceOptionsFrame_OpenToCategory then
-		InterfaceOptionsFrame_OpenToCategory(optionsFrame)
-		InterfaceOptionsFrame_OpenToCategory(optionsFrame)
+		ok, err = pcall(InterfaceOptionsFrame_OpenToCategory, optionsFrame)
+		if ok then pcall(InterfaceOptionsFrame_OpenToCategory, optionsFrame) end
+	end
+	if not ok and err then
+		self:Print("|cFFFF4444Could not open options:|r " .. tostring(err))
 	end
 end
 

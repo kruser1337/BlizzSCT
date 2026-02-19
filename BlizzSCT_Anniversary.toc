@@ -1,5 +1,5 @@
 ## Interface: 20505
-## Version: @project-version@
+## Version: v1.4.0
 ## Title: BlizzSCT
 ## Author: YourName
 ## SavedVariables: BlizzSCTDB

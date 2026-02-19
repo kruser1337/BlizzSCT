@@ -1,5 +1,5 @@
 ## Interface: 40400, 40401, 40500
-## Version: @project-version@
+## Version: v1.4.0
 ## Title: BlizzSCT
 ## Author: YourName
 ## SavedVariables: BlizzSCTDB

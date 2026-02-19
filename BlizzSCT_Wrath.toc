@@ -1,5 +1,5 @@
 ## Interface: 30403, 30404, 30405
-## Version: @project-version@
+## Version: v1.4.0
 ## Title: BlizzSCT
 ## Author: YourName
 ## SavedVariables: BlizzSCTDB
