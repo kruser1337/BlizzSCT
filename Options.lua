@@ -32,6 +32,7 @@ local SCHEMA = {
     schoolColors = { true },
     color = { "ffffff00", hex = true },
     critScale = { 150, min = 100, max = 300, step = 10 },
+    icons = { true },
 
     style = { "fountain", choices = {
         { "fountain", "Fountain", "Numbers arc out to alternating sides." },
@@ -181,6 +182,9 @@ function ns.RegisterSettings()
     Settings.CreateColorSwatch(category, Setting("color", "Color"),
         "For physical damage, and for everything with Color by damage school off.")
     Slider("critScale", "Critical hit size", "%d%%", "How much bigger a critical hit is than a normal one.")
+    Checkbox("icons", "Spell icons", "Shows the icon of the spell beside its damage. Forever doesn't say which "
+        .. "spell a hit came from, so this matches your casts to hits by timing. It's usually right, and can be "
+        .. "wrong when a damage-over-time tick, your pet, or another player hits at the same moment.")
 
     Header("Motion")
     Dropdown("style", "Style")
