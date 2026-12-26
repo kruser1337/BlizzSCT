@@ -2,14 +2,9 @@ package-as: BlizzSCT
 
 enable-nolib-creation: no
 
-# CurseForge project ID (also specified in TOC file)
-# This ensures the packager knows where to upload
-# Project ID: 1438384
-
 ignore:
-  - .git
   - .github
   - .gitignore
   - .gitattributes
-  - .cursor
+  - .claude
   - "*.zip"

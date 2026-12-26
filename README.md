@@ -1,116 +1,88 @@
-# **BlizzSCT - Scrolling Combat Text**
+# BlizzSCT for WoW Forever
 
-**BlizzSCT** displays elegant, animated floating combat numbers directly on enemy nameplates. See your damage exactly where it matters - on your target.
+Floating damage numbers on enemy nameplates, for **World of Warcraft: Forever** (interface 16001).
 
-> 💡 **Based on the awesome work from [NameplateSCT](https://www.curseforge.com/wow/addons/nameplate-scrolling-combat-text)** - reimagined and optimized for all WoW versions.
+This is a fork of [Vast-Studios/BlizzSCT](https://github.com/Vast-Studios/BlizzSCT), rewritten from scratch for
+Forever. The original reads the combat log, which Forever closes to addons, so it shows nothing there. This
+version reads the `UNIT_COMBAT` event instead and is built only from what the game already ships: no libraries,
+no sound files, about 500 lines of Lua.
 
----
+It supports Forever only. For Retail, Anniversary and the other Classic clients, use the original.
 
-## **🆕 What's New in v1.2.1 - Sound Fix**
+## What it does
 
-- **Fixed Kill Sounds** - All sounds now use WoW built-in audio (no external addons needed!)
-- **65+ Sound Choices** - Gunshots, explosions, horns, creature roars, and more
-- **Full Midnight Support** - Works with WoW 12.0+ "secret values" system
-- **Smart Content Detection** - Damage numbers in solo content, Blizzard SCT in group content
-- **Kill Sounds Work Everywhere** - Uses new PARTY_KILL event that works even with restrictions
+- Shows each hit an enemy takes as a number on its nameplate, colored by damage school.
+- Makes critical hits bigger, with a short pop before they move.
+- Shows Miss, Dodge, Parry, Block, Resist, Immune and the like, in your game's language.
+- Three motion styles: Fountain, Rise and Fall.
+- Optional: the damage you take (mid-screen), a critical hit sound and a kill sound.
 
----
+## What Forever doesn't allow
 
-## **ℹ️ WoW Midnight (12.0+) - How It Works**
+Forever tells addons *which enemy* took a hit, but not *who dealt it* or *with which spell*. That has three
+consequences you should know before installing:
 
-Starting with WoW Midnight, Blizzard restricts combat log data in group content. BlizzSCT handles this automatically:
+| You might expect | What you get |
+| --- | --- |
+| Only my own damage | Every hit on the enemy. Solo, that is your damage and your pet's. In a group, other players' hits on the same enemy show too. |
+| Spell icons next to numbers | None. The spell isn't known. |
+| A kill sound for my kills only | It plays for kills by you and your group. |
 
-### Solo Content (Questing, Open World, Delves)
-- ✅ BlizzSCT damage numbers work fully
-- ✅ All features available
+The **Show damage on** setting narrows it down as far as the game allows:
 
-### Group Content (Raids, M+, PvP)
-- ⚠️ Combat log restricted by Blizzard
-- BlizzSCT automatically switches to Blizzard's built-in Floating Combat Text
-- ✅ **Kill sounds still work!** (using new PARTY_KILL event)
+- **Enemies I'm fighting** (default): your target, your pet's target, and enemies you have threat on.
+- **My target only**
+- **Every enemy nameplate**
 
----
+Numbers appear on nameplates, so enemy nameplates have to be on.
 
-## **Features**
+## Install
 
-### **🎯 Nameplate-Anchored Numbers**
+1. Download the latest zip from [Releases](../../releases), or clone this repository.
+2. Put the folder in `World of Warcraft/_forever_/Interface/AddOns/` and name it `BlizzSCT`.
+3. Remove any older BlizzSCT folder first. Settings from version 1.x are not carried over.
 
-- Damage numbers appear directly on enemy nameplates
-- Numbers follow the nameplate as enemies move
-- Clean, uncluttered combat feedback
+## Settings
 
-### **🎨 Fully Customizable Appearance**
+`/bsct` opens the page under **Esc > Options > AddOns > BlizzSCT**. It uses the game's own settings panel.
 
-- Adjustable text size and font (LibSharedMedia support)
-- Color by damage school (Fire, Frost, Shadow, etc.)
-- Critical hits displayed larger with distinct color
-- Optional spell icons next to damage numbers
+| Command | Does |
+| --- | --- |
+| `/bsct` | Opens the settings. |
+| `/bsct test` | Shows sample numbers on your target's nameplate, or mid-screen without a target. |
+| `/bsct debug` | Prints the next 20 combat events to chat. Useful for bug reports. |
 
-### **✨ Smooth Animations**
+To see each hit only once, turn off **Blizzard's damage numbers** on the same page. That checkbox changes the
+game's own setting, so it stays as you left it if you remove the addon.
 
-- **Fountain** - Numbers arc outward in alternating directions
-- **Rise** - Numbers float upward
-- **Fall** - Numbers drift downward
-- **Rainfall** - Numbers scatter and fall like rain
-- **Diagonal** - Numbers fly up at an angle
-- **Shake** - Numbers vibrate with impact
-- **Spiral** - Numbers spin outward in a circle
-- Configurable animation duration
+## Security
 
-### **🔫 Kill Sound**
+The addon runs inside the game's Lua sandbox, so it can't touch files, the network or other programs.
 
-- Play a sound effect when you kill an enemy
-- 65+ sounds including gunshots, explosions, horns, and creature roars
-- All sounds are WoW built-in (no external addons needed!)
-- Test button to preview sounds
+- **Network and chat:** it sends nothing. No addon messages, no chat messages, no whispers.
+- **Stored data:** only its own settings, in `WTF/Account/<account>/SavedVariables/BlizzSCT.lua`. No character
+  names, no combat data.
+- **Untrusted input:** that settings file and what you type after `/bsct`. Every saved value is checked on
+  login against a fixed type, range or list of choices, and anything else is replaced with the default. Slash
+  input is matched against two fixed words and is never run as code.
+- **Game settings it can change:** one, Blizzard's floating damage numbers, and only when you click its checkbox.
+- **Protected frames:** it only anchors its own text to a nameplate. It never moves, hides or reads Blizzard's
+  frames, and does nothing that needs to be out of combat.
+- **Nothing to configure:** no accounts, keys or credentials.
 
-### **⚙️ Additional Options**
+Found a security problem? Please report it privately through the repository's **Security** tab instead of a
+public issue.
 
-- Adjustable X/Y position offset
-- Horizontal spacing control
-- Pet/Guardian damage support
-- Miss/Dodge/Parry/Block text display
-- Optional incoming damage display (screen center)
-- Number abbreviation (1.2k, 1.5m)
+## Status
 
----
+Forever is in beta and its addon API is still changing. The addon's logic is tested against a stand-in for the
+game's API, and the facts it relies on come from addons that run on Forever today. If numbers are missing or
+doubled on your client, run `/bsct debug`, hit something, and open an issue with the lines it printed.
 
-## **Slash Commands**
+## Credits
 
-- `/bsct` or `/blizzsct` - Open settings panel
+- [Vast-Studios](https://github.com/Vast-Studios/BlizzSCT) for the original BlizzSCT.
+- mpstark for [NameplateSCT](https://www.curseforge.com/wow/addons/nameplate-scrolling-combat-text), which
+  BlizzSCT is based on.
 
----
-
-## **Compatibility**
-
-Works with all WoW versions:
-
-- Retail (The War Within)
-- Classic Anniversary
-- Classic Era
-- Wrath of the Lich King Classic
-- Cataclysm Classic
-
----
-
-## **Requirements**
-
-Embedded libraries (no additional downloads needed):
-
-- Ace3
-- LibSharedMedia-3.0
-- LibEasing
-
-All kill sounds use WoW's built-in audio - no additional addons needed!
-
----
-
-## **Credits**
-
-Special thanks to **mpstark** for creating the original [NameplateSCT](https://www.curseforge.com/wow/addons/nameplate-scrolling-combat-text) addon that inspired this project.
-
----
-
-## **Feedback & Issues**
-
-Found a bug or have a feature request? Leave a comment on CurseForge!
+MIT licensed, see [LICENSE](LICENSE).

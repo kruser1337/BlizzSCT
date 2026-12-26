@@ -17,13 +17,9 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Package and Upload
+      # Packages the addon and attaches the zip to a GitHub release for the tag. No CurseForge or Wago keys
+      # are passed, so nothing is uploaded there.
+      - name: Package and release on GitHub
         uses: BigWigsMods/packager@v2
         env:
-          CF_API_KEY: ${{ secrets.CF_API_KEY }}
           GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
-        # The packager will automatically:
-        # - Read CurseForge project ID from TOC file (X-Curse-Project-ID: 1438384)
-        # - Package the addon
-        # - Upload to CurseForge if CF_API_KEY is set
-        # - Create GitHub release if GITHUB_TOKEN has write permissions

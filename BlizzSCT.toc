@@ -1,12 +1,11 @@
-## Interface: 20505, 110105, 110107, 110200, 110205
-## Version: v1.4.0
+## Interface: 16001
 ## Title: BlizzSCT
-## Author: YourName
+## Notes: Floating damage numbers on enemy nameplates, for WoW Forever. Settings: /bsct
+## Author: Vast-Studios, kruser1337
+## Version: 2.0.0
 ## SavedVariables: BlizzSCTDB
-## X-Curse-Project-ID: 1438384
-## Notes: Elegant floating combat numbers on nameplates.
 ## IconTexture: Interface\AddOns\BlizzSCT\Textures\Logo
-## OptionalDeps: Ace3, LibEasing, LibSharedMedia-3.0
 
-embeds.xml
+Options.lua
+Display.lua
 BlizzSCT.lua

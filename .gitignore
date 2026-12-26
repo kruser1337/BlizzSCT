@@ -10,6 +10,7 @@ Desktop.ini
 
 # IDE / Editor
 .cursor/
+.claude/
 .vscode/
 .idea/
 *.swp
@@ -35,10 +36,10 @@ SavedVariables/
 .pkgmeta.bak
 .release/
 
-# Test files
-test*.lua
-!Libs/LibStub/tests/
 
 # Temporary files
 *.tmp
 *.temp
+
+# Secrets
+.env
