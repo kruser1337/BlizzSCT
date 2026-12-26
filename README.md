@@ -73,11 +73,10 @@ The addon runs inside the game's Lua sandbox, so it can't touch files, the netwo
 Found a security problem? Please report it privately through the repository's **Security** tab instead of a
 public issue.
 
-## Status
+## Reporting problems
 
-Forever is in beta and its addon API is still changing. The addon's logic is tested against a stand-in for the
-game's API, and the facts it relies on come from addons that run on Forever today. If numbers are missing or
-doubled on your client, run `/bsct debug`, hit something, and open an issue with the lines it printed.
+If numbers are missing or doubled on your client, run `/bsct debug`, hit something, and open an issue with the
+lines it printed.
 
 ## Credits
 
