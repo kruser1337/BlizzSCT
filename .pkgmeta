@@ -8,3 +8,7 @@ ignore:
   - .gitattributes
   - .claude
   - "*.zip"
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
