@@ -1,0 +1,135 @@
+-- Works out which spell a hit came from, for the icon next to the number.
+--
+-- UNIT_COMBAT doesn't name the spell, but Forever still tells addons what the player and their pet cast
+-- (UNIT_SPELLCAST_SUCCEEDED, never secret for those two) and when the player's melee swings (PLAYER_SWING).
+-- Each cast and swing is a "source" waiting for its hit, and each hit on an enemy takes the oldest source still
+-- waiting: a cast gives its icon, a swing gives the Attack icon. That is a match by timing, so it's right most of the
+-- time and wrong when something with no source of its own lands in between, such as a damage-over-time tick,
+-- the pet's melee, or another player's hit.
+--
+-- Forever reports a strike that replaces a swing (Raptor Strike, Heroic Strike) twice in the same moment: first
+-- as the spell's hit, with no damage, then as the swing's, with the damage. Display.lua draws nothing for a hit
+-- with no damage, and the second report gets the strike's icon here.
+local _, ns = ...
+
+local GetTime, issecretvalue = GetTime, issecretvalue
+
+local SAME_MOMENT = 0.05 -- seconds; a strike, a swing and a hit this close together are one blow
+local MELEE_WAIT = 0.7 -- how long a source waits for its hit: a swing's lands about 0.45 s after it starts,
+local RANGED_WAIT = 1.5 -- and a missile has to fly there first
+local AREA_WAIT = 0.15 -- hits on other enemies this soon after a spell's first hit are the same spell
+local MELEE_RANGE = 5 -- yards; spells that reach further count as ranged
+local RANGED_SWING = Enum.PlayerSwingType and Enum.PlayerSwingType.Ranged or 2
+
+local ECHO = 0 -- in place of an icon: the swing that a melee strike just replaced, whose hit is the strike's
+local icons, expires, head, tail = {}, {}, 1, 0 -- the waiting sources, oldest at head; an icon of false is a swing
+local melee = {} -- whether each waiting source is a melee one
+local spells = {} -- spell ID -> { icon, wait }, or false for a spell that deals no damage of its own
+local channel -- the icon of the spell being channeled, whose ticks have no cast of their own
+local lastIcon, lastUnit, lastTime, lastMelee = nil, nil, 0, false -- the source the last hit took
+
+local ATTACK = 6603 -- the spell behind melee auto attack
+local attackIcon
+
+local function Clear()
+    head, tail, channel, lastIcon = 1, 0, nil, nil
+end
+
+local function Push(icon, wait)
+    tail = tail + 1
+    icons[tail], expires[tail], melee[tail] = icon, GetTime() + wait, wait == MELEE_WAIT
+end
+
+local function Spell(spellID)
+    local spell = spells[spellID]
+    if spell == nil then
+        spell = false
+        local helpful = C_Spell.IsSpellHelpful(spellID) and not C_Spell.IsSpellHarmful(spellID)
+        -- "Attack" is cast when auto attack is switched on, not when it hits; the swings stand for it. Auto Shot
+        -- and wands are cast on every shot, and keep their icon.
+        local attack = C_Spell.IsAutoAttackSpell(spellID) and not C_Spell.IsAutoRepeatSpell(spellID)
+            and not C_Spell.IsRangedAutoAttackSpell(spellID)
+        if not helpful and not attack then
+            local info, icon = C_Spell.GetSpellInfo(spellID), C_Spell.GetSpellTexture(spellID)
+            if info and icon then
+                spell = { icon, (info.maxRange or 0) > MELEE_RANGE and RANGED_WAIT or MELEE_WAIT }
+            end
+        end
+        spells[spellID] = spell
+    end
+    return spell
+end
+
+-- The icon for a hit on `unit`, or nil.
+function ns.TakeIcon(unit)
+    local now = GetTime()
+    while head <= tail and expires[head] < now do
+        head = head + 1
+    end
+    if head <= tail then
+        local icon, wasMelee, pushed = icons[head], melee[head], expires[head] - MELEE_WAIT
+        head = head + 1
+        if head > tail then
+            head, tail = 1, 0
+        end
+        if icon == ECHO then
+            if now - pushed <= SAME_MOMENT and lastIcon then
+                return lastIcon
+            end
+            icon = false -- no hit came with it at once, so it was a swing of its own after all
+        end
+        lastIcon, lastUnit, lastTime, lastMelee = icon, unit, now, wasMelee
+        if not icon then
+            attackIcon = attackIcon or C_Spell.GetSpellTexture(ATTACK)
+            return attackIcon
+        end
+        return icon
+    elseif lastIcon and unit ~= lastUnit and now - lastTime <= AREA_WAIT then
+        return lastIcon
+    end
+    return channel
+end
+
+local frame = CreateFrame("Frame")
+frame:SetScript("OnEvent", function(_, event, arg1, arg2, spellID)
+    if ns.log then
+        ns.log(event, arg1, arg2, spellID)
+    end
+    if event == "PLAYER_SWING" then
+        if arg2 == RANGED_SWING then
+            return -- a shot is also a cast (Auto Shot, a wand's Shoot), and that carries the icon
+        end
+        -- A melee strike and a swing in the same moment: the strike replaced this swing, and a hit that comes
+        -- with the swing at once (a real swing's takes about 0.45 s) is the strike's.
+        local now = GetTime()
+        local replaced = lastIcon and lastMelee and now - lastTime <= SAME_MOMENT
+        if not replaced and head <= tail then
+            replaced = icons[tail] and icons[tail] ~= ECHO and melee[tail]
+                and now - (expires[tail] - MELEE_WAIT) <= SAME_MOMENT
+        end
+        Push(replaced and ECHO or false, MELEE_WAIT)
+    elseif event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+        channel = nil
+    elseif not issecretvalue(spellID) then
+        local spell = Spell(spellID)
+        if event == "UNIT_SPELLCAST_CHANNEL_START" then
+            channel = spell and spell[1] or nil
+        elseif spell then
+            Push(spell[1], spell[2])
+        end
+    end
+end)
+
+-- Called after any setting changes: listens only while the icons are wanted.
+function ns.ApplyIcons(wanted)
+    Clear()
+    if wanted then
+        for _, event in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_CHANNEL_START",
+            "UNIT_SPELLCAST_CHANNEL_STOP" }) do
+            frame:RegisterUnitEvent(event, "player", "pet")
+        end
+        frame:RegisterEvent("PLAYER_SWING")
+    else
+        frame:UnregisterAllEvents()
+    end
+end

@@ -1,10 +1,10 @@
 -- BlizzSCT for WoW Forever: floating damage numbers on enemy nameplates.
 --
 -- Forever closes the combat log to addons, so the numbers come from UNIT_COMBAT, which says what happened to a
--- unit: (unit, action, flag, amount, school). It doesn't say who did it or with which spell, so there are no
--- spell icons, and "my damage only" is approximated by which enemies you are fighting (the Show damage on
--- setting). Forever can also hand any of these values out as a secret, which addon code may display but not
--- compare or calculate with; every value is checked with issecretvalue before it's looked at.
+-- unit: (unit, action, flag, amount, school). It doesn't say who did it or with which spell. So "my damage only"
+-- is approximated by which enemies you are fighting (the Show damage on setting), and the spell icon is matched
+-- by timing in Icons.lua. Forever can also hand any of these values out as a secret, which addon code may
+-- display but not compare or calculate with; every value is checked with issecretvalue before it's looked at.
 local addonName, ns = ...
 
 local issecretvalue = issecretvalue
@@ -57,7 +57,20 @@ local function OnUnitCombat(unit, action, flag, amount, school)
         return -- target, party1 and the like: the same hit as a nameplate's, or nowhere to draw it
     end
 
-    if issecretvalue(action) or action == "WOUND" then
+    local hit = issecretvalue(action) or action == "WOUND"
+    if not hit and not MISSES[action] then
+        return -- a heal, or something else that isn't drawn
+    end
+    -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
+    local icon
+    if anchor and db.icons and (db.scope ~= "all" or Fighting(unit)) then
+        icon = ns.TakeIcon(unit)
+        if ns.log then
+            ns.log("  icon", unit, icon)
+        end
+    end
+
+    if hit then
         local crit = not issecretvalue(flag) and flag == "CRITICAL"
         if not issecretvalue(amount) then
             if not amount or amount <= 0 or amount < db.minDamage then
@@ -65,19 +78,19 @@ local function OnUnitCombat(unit, action, flag, amount, school)
             end
         end
         if not anchor then
-            ns.Show(nil, amount, 1, 0.2, 0.2, crit)
+            ns.ShowNumber(nil, amount, 1, 0.2, 0.2, crit)
             return
         end
         local color = db.schoolColors and not issecretvalue(school) and SCHOOL_COLORS[school]
         if color then
-            ns.Show(anchor, amount, color[1], color[2], color[3], crit)
+            ns.ShowNumber(anchor, amount, color[1], color[2], color[3], crit, icon)
         else
-            ns.Show(anchor, amount, baseR, baseG, baseB, crit)
+            ns.ShowNumber(anchor, amount, baseR, baseG, baseB, crit, icon)
         end
         if crit and db.critSound ~= 0 then
             PlaySound(db.critSound, "SFX")
         end
-    elseif db.showMisses and MISSES[action] then
+    elseif db.showMisses then
         ns.Show(anchor, MISSES[action], 1, 1, 1)
     end
 end
@@ -112,6 +125,7 @@ end)
 function ns.Apply()
     ns.look = ns.look + 1
     baseR, baseG, baseB = CreateColorFromHexString(db.color):GetRGB()
+    ns.ApplyIcons(db.enabled and db.icons)
     for event, wanted in pairs({ UNIT_COMBAT = db.enabled, PARTY_KILL = db.enabled and db.killSound ~= 0 }) do
         if wanted then
             frame:RegisterEvent(event)
@@ -126,37 +140,54 @@ local function Test()
     local plate = UnitExists("target") and C_NamePlate.GetNamePlateForUnit("target")
     local anchor = plate and (plate.UnitFrame or plate) or nil
     local samples = { { 124 }, { 87, 4 }, { 412, 1, true }, { MISSES.DODGE }, { 63, 16 }, { 655, 32, true } }
+    local icon = db.icons and C_Spell.GetSpellTexture(133) or nil -- Fireball, on the numbers with a school
     for i, sample in ipairs(samples) do
         C_Timer.After((i - 1) * 0.3, function()
             local color = db.schoolColors and SCHOOL_COLORS[sample[2]]
             if type(sample[1]) == "string" then
                 ns.Show(anchor, sample[1], 1, 1, 1)
             elseif color then
-                ns.Show(anchor, sample[1], color[1], color[2], color[3], sample[3])
+                ns.ShowNumber(anchor, sample[1], color[1], color[2], color[3], sample[3], icon)
             else
-                ns.Show(anchor, sample[1], baseR, baseG, baseB, sample[3])
+                ns.ShowNumber(anchor, sample[1], baseR, baseG, baseB, sample[3], sample[2] and icon)
             end
         end)
     end
 end
 
--- /bsct debug: prints the next 20 UNIT_COMBAT events as the client delivers them, for bug reports.
+-- /bsct debug: records what the client delivers for the next 600 events (hits, casts, swings, and what the
+-- addon made of them) into the saved variable BlizzSCTDebug, which is written to disk on /reload or logout.
 local function Debug()
-    local left = 20
+    local lines, start = {}, GetTime()
+    BlizzSCTDebug = lines
     local function Describe(value)
         return issecretvalue(value) and "<secret>" or tostring(value)
     end
-    handlers.UNIT_COMBAT = function(unit, action, flag, amount, school)
-        print(("BlizzSCT: %s %s %s %s %s%s"):format(unit, Describe(action), Describe(flag), Describe(amount),
-            Describe(school), plates[unit] and " (nameplate)" or ""))
-        left = left - 1
-        if left == 0 then
+    ns.log = function(event, a, b, c, d, e)
+        local line = ("%.3f %s %s %s %s %s %s"):format(GetTime() - start, event, Describe(a), Describe(b),
+            Describe(c), Describe(d), Describe(e))
+        if event:find("^UNIT_SPELLCAST") and c and not issecretvalue(c) then
+            local info = C_Spell.GetSpellInfo(c)
+            line = ("%s | %s helpful=%s harmful=%s autoRepeat=%s range=%s"):format(line, info and info.name or "?",
+                tostring(C_Spell.IsSpellHelpful(c)), tostring(C_Spell.IsSpellHarmful(c)),
+                tostring(C_Spell.IsAutoRepeatSpell(c)), tostring(info and info.maxRange))
+        end
+        lines[#lines + 1] = line
+        if #lines >= 600 then
+            ns.log = nil
             handlers.UNIT_COMBAT = OnUnitCombat
-            print("BlizzSCT: debug done.")
+            print("BlizzSCT: debug recording done. /reload to save it.")
+        end
+    end
+    handlers.UNIT_COMBAT = function(unit, action, flag, amount, school)
+        ns.log("UNIT_COMBAT", unit, action, flag, amount, school)
+        if ns.log and plates[unit] then
+            ns.log("  nameplate", unit, "target=" .. tostring(Is(unit, "target")),
+                "fighting=" .. tostring(Fighting(unit)))
         end
         OnUnitCombat(unit, action, flag, amount, school)
     end
-    print("BlizzSCT: printing the next 20 combat events. Hit something.")
+    print("BlizzSCT: recording the next 600 combat events. Fight something, then /reload to save it.")
 end
 
 frame:RegisterEvent("ADDON_LOADED")
@@ -165,6 +196,7 @@ handlers.ADDON_LOADED = function(name)
         return
     end
     frame:UnregisterEvent("ADDON_LOADED")
+    BlizzSCTDebug = nil -- a recording stays in the file from the /reload that saved it until the next one
     ns.LoadSettings()
     db = ns.db
     ns.RegisterSettings()

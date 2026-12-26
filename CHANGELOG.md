@@ -1,5 +1,24 @@
 # Changelog
 
+## 2.1.0
+
+### Added
+
+- Spell icons are back. Forever doesn't say which spell a hit came from, so the addon matches your casts, your
+  pet's casts and your auto attack swings to the hits that follow them. It's a match by timing: usually right,
+  and it can be wrong when a damage-over-time tick, your pet's melee or another player's hit lands in between.
+  Turn it off with the new **Spell icons** setting.
+
+### Fixed
+
+- Strikes that replace a melee swing, such as Raptor Strike and Heroic Strike, showed a 0 next to their damage.
+  Forever reports such a hit twice, once with no damage, and a report with no damage is no longer drawn.
+
+### Changed
+
+- `/bsct debug` records to the saved variables file instead of printing to chat, and also records casts, swings
+  and the icon chosen for each hit. `/reload` after recording to write it to disk.
+
 ## 2.0.0
 
 A rewrite for World of Warcraft: Forever (interface 16001). Other clients are no longer supported; use the

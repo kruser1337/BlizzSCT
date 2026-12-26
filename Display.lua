@@ -13,6 +13,21 @@ local FONTS = {
 }
 local MAX_ACTIVE = 60 -- numbers on screen at once; hits beyond that are dropped rather than piling up
 local CRIT_HOLD = 0.3 -- seconds a critical hit stays put before it moves
+-- A spell icon is drawn inside the text, as tall as the text and without the icon's built-in border. As part of
+-- the text it needs no layout of its own, and the text stays centered with it.
+local ICON = "|T%d:0:0:0:0:64:64:5:59:5:59|t "
+
+-- The text for a damage number, with its spell icon before it if there is one. In combat the number is a secret
+-- value, which Lua may not turn into text, compare or join to anything, so the game's own functions do it.
+-- A zero comes out as no text at all: Forever reports some hits a second time with no damage (see Icons.lua),
+-- and the addon can't tell a secret zero apart to skip it.
+local function NumberText(number, icon)
+    local text = C_StringUtil.TruncateWhenZero(number)
+    if icon then
+        text = C_StringUtil.WrapString(text, ICON:format(icon))
+    end
+    return text
+end
 
 local root = CreateFrame("Frame", nil, UIParent)
 root:SetFrameStrata("HIGH")
@@ -31,10 +46,18 @@ local function Build(frame)
         pool:Release(frame)
     end)
     frame.group = group
+    -- First the number fades and pops in, then it moves and fades out. The fade-in also covers the frame or two
+    -- by which the game draws an icon ahead of the number next to it.
+    local appear = group:CreateAnimation("Alpha")
+    appear:SetFromAlpha(0)
+    appear:SetToAlpha(1)
+    appear:SetDuration(0.08)
+    appear:SetOrder(1)
     frame.pop = group:CreateAnimation("Scale")
     frame.pop:SetScaleTo(1, 1)
     frame.pop:SetDuration(0.12)
     frame.pop:SetSmoothing("OUT")
+    frame.pop:SetOrder(1)
     frame.slide = group:CreateAnimation("Translation") -- sideways
     frame.slide:SetSmoothing("IN")
     frame.up = group:CreateAnimation("Translation")
@@ -44,10 +67,12 @@ local function Build(frame)
     frame.fade = group:CreateAnimation("Alpha")
     frame.fade:SetFromAlpha(1)
     frame.fade:SetToAlpha(0)
+    for _, animation in ipairs({ frame.slide, frame.up, frame.down, frame.fade }) do
+        animation:SetOrder(2)
+    end
 end
 
--- Shows `text` (a number or a string, possibly a secret value) at `anchor`, a frame, or in the middle of the
--- screen without one.
+-- Shows `text` at `anchor`, a frame, or in the middle of the screen without one.
 function ns.Show(anchor, text, r, g, b, crit)
     if pool:GetNumActive() >= MAX_ACTIVE then
         return
@@ -109,4 +134,17 @@ function ns.Show(anchor, text, r, g, b, crit)
     frame:SetAlpha(1)
     frame:Show()
     frame.group:Play()
+end
+
+-- Shows a damage `number`, possibly a secret value, with a spell `icon` (a texture file ID) before it if there
+-- is one.
+function ns.ShowNumber(anchor, number, r, g, b, crit, icon)
+    local ok, text = pcall(NumberText, number, icon)
+    if not ok then
+        if ns.log then
+            ns.log("  number text refused", text)
+        end
+        text = number
+    end
+    ns.Show(anchor, text, r, g, b, crit)
 end
