@@ -10,6 +10,10 @@
 -- Forever reports a strike that replaces a swing (Raptor Strike, Heroic Strike) twice in the same moment: first
 -- as the spell's hit, with no damage, then as the swing's, with the damage. Display.lua draws nothing for a hit
 -- with no damage, and the second report gets the strike's icon here.
+--
+-- A swing's own hit is physical and lands about half a second after PLAYER_SWING. Other things land with the
+-- swing itself: a paladin's seal reports its Holy damage in that moment, and weapon procs do the same. So a hit
+-- of another school leaves the swings waiting for their physical hit, and takes a cast or nothing.
 local _, ns = ...
 
 local GetTime, issecretvalue = GetTime, issecretvalue
@@ -20,6 +24,7 @@ local RANGED_WAIT = 1.5 -- and a missile has to fly there first
 local AREA_WAIT = 0.15 -- hits on other enemies this soon after a spell's first hit are the same spell
 local MELEE_RANGE = 5 -- yards; spells that reach further count as ranged
 local RANGED_SWING = Enum.PlayerSwingType and Enum.PlayerSwingType.Ranged or 2
+local PHYSICAL = 1 -- the school mask of a weapon swing
 
 local ECHO = 0 -- in place of an icon: the swing that a melee strike just replaced, whose hit is the strike's
 local icons, expires, head, tail = {}, {}, 1, 0 -- the waiting sources, oldest at head; an icon of false is a swing
@@ -60,15 +65,24 @@ local function Spell(spellID)
     return spell
 end
 
--- The icon for a hit on `unit`, or nil.
-function ns.TakeIcon(unit)
+-- The icon for a hit of `school` on `unit`, or nil. The school can be a secret or missing; then any source fits.
+function ns.TakeIcon(unit, school)
     local now = GetTime()
     while head <= tail and expires[head] < now do
         head = head + 1
     end
-    if head <= tail then
-        local icon, wasMelee, pushed = icons[head], melee[head], expires[head] - MELEE_WAIT
-        head = head + 1
+    local at = head -- the oldest source that fits this hit
+    if school and not issecretvalue(school) and school ~= PHYSICAL then
+        while at <= tail and (not icons[at] or icons[at] == ECHO or expires[at] < now) do
+            at = at + 1
+        end
+    end
+    if at <= tail then
+        local icon, wasMelee, pushed = icons[at], melee[at], expires[at] - MELEE_WAIT
+        for i = at, tail - 1 do -- close the gap; the queue is a handful of entries at most
+            icons[i], expires[i], melee[i] = icons[i + 1], expires[i + 1], melee[i + 1]
+        end
+        tail = tail - 1
         if head > tail then
             head, tail = 1, 0
         end

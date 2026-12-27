@@ -64,7 +64,7 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
     local icon
     if anchor and db.icons and (db.scope ~= "all" or Fighting(unit)) then
-        icon = ns.TakeIcon(unit)
+        icon = ns.TakeIcon(unit, school)
         if ns.log then
             ns.log("  icon", unit, icon)
         end
