@@ -156,7 +156,8 @@ local function Test()
 end
 
 -- /bsct debug: records what the client delivers for the next 600 events (hits, casts, swings, and what the
--- addon made of them) into the saved variable BlizzSCTDebug, which is written to disk on /reload or logout.
+-- addon made of them) into the saved variable BlizzSCTDebug, which is written to disk on /reload or logout and
+-- stays there until the next recording.
 local function Debug()
     local lines, start = {}, GetTime()
     BlizzSCTDebug = lines
@@ -187,6 +188,20 @@ local function Debug()
         end
         OnUnitCombat(unit, action, flag, amount, school)
     end
+    local settings = {}
+    for key, value in pairs(db) do
+        settings[#settings + 1] = key .. "=" .. tostring(value)
+    end
+    table.sort(settings)
+    ns.log("settings", table.concat(settings, " "))
+    for _, name in ipairs({ "floatingCombatTextCombatDamage", "floatingCombatTextCombatDamage_v2",
+        "floatingCombatTextCombatDamageAllAutos", "floatingCombatTextFloatMode", "enableFloatingCombatText",
+        "WorldTextScale", "nameplateOverlapV", "uiScale", "useUiScale" }) do
+        ns.log("cvar", name, C_CVar.GetCVar(name))
+    end
+    for _, name in ipairs({ "Plater", "BetterBlizzFrames" }) do
+        ns.log("addon", name, C_AddOns and C_AddOns.IsAddOnLoaded(name))
+    end
     print("BlizzSCT: recording the next 600 combat events. Fight something, then /reload to save it.")
 end
 
@@ -196,7 +211,6 @@ handlers.ADDON_LOADED = function(name)
         return
     end
     frame:UnregisterEvent("ADDON_LOADED")
-    BlizzSCTDebug = nil -- a recording stays in the file from the /reload that saved it until the next one
     ns.LoadSettings()
     db = ns.db
     ns.RegisterSettings()
