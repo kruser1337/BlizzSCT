@@ -73,7 +73,7 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     if hit then
         local crit = not issecretvalue(flag) and flag == "CRITICAL"
         if not issecretvalue(amount) then
-            if not amount or amount <= 0 or amount < db.minDamage then
+            if not amount or amount <= 0 then
                 return
             end
         end

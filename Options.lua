@@ -14,7 +14,6 @@ local SCHEMA = {
     } },
     showMisses = { true },
     showIncoming = { false },
-    minDamage = { 0, min = 0, max = 1000, step = 5 },
 
     font = { "damage", choices = {
         { "damage", "Game damage font" },
@@ -159,7 +158,6 @@ function ns.RegisterSettings()
         .. "So in a group, another player's damage on the same enemy shows too.")
     Checkbox("showMisses", "Misses and avoids", "Miss, Dodge, Parry, Block, Resist, Immune and the like.")
     Checkbox("showIncoming", "Damage I take", "Shows the damage you take in the middle of the screen.")
-    Slider("minDamage", "Smallest hit to show", nil, "Hits below this are left out. 0 shows every hit.")
     local cvar = BlizzardDamageCVar()
     if cvar then
         local setting = Settings.RegisterProxySetting(category, "BlizzSCT_blizzardDamage", Settings.VarType.Boolean,
