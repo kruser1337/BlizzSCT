@@ -1,5 +1,31 @@
 # Changelog
 
+## 2.2.0
+
+### Fixed
+
+- Numbers on nameplates didn't move. Forever doesn't draw a movement animation on anything anchored to a
+  nameplate, so every number appeared, stayed where it was and faded, and the **Style**, **Spread** and
+  **Duration** settings changed nothing you could see. The addon now moves each number itself, every frame,
+  while numbers are on screen.
+- Numbers that land close together were drawn over each other. Each enemy now has its own lanes: Fountain
+  numbers alternate sides per enemy and start on their own side of the middle, and a number that would land on
+  the one before it starts a line behind it.
+- The attack icon went to the wrong hit when something else landed with a swing, such as a paladin's seal or a
+  weapon proc. A hit that isn't physical no longer takes a swing's icon, so the white hit keeps it.
+- A `/bsct debug` recording was lost on the second `/reload`. It now stays in the saved variables file until
+  the next recording.
+
+### Changed
+
+- Rise and Fall move at a steady pace, so numbers in a row keep their distance.
+- `/bsct debug` also records your settings and the game's damage text settings.
+
+### Removed
+
+- The **Smallest hit to show** setting. Forever hides damage amounts from addons in combat, so the addon could
+  never compare a hit against it.
+
 ## 2.1.0
 
 ### Added
