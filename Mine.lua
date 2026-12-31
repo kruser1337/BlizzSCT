@@ -46,6 +46,8 @@ local PHYSICAL = 1 -- the school mask of a weapon swing
 local RANGED_SWING = Enum.PlayerSwingType and Enum.PlayerSwingType.Ranged or 2
 local LINE_FRESH = 0.15 -- a spell's combat log line comes this long before its hit at most
 local LINE_WAIT = 1.2 -- how long a swing's line waits for its hit
+local SHOT_FRESH = 0.35 -- a shot's line can come this long before its hit (other addons' notes; untested here)
+local SHOOTING = 3 -- seconds after a ranged swing that the player still counts as shooting
 local KEEP_LINES = 2 -- seconds between checks that the game still sends lines
 local LONG_AGO = -1000
 
@@ -53,6 +55,7 @@ local made, expires, casts, isMissile = {}, {}, {}, {} -- the waiting credits, o
 local head, tail = 1, 0 -- spell ID of a cast and false for a swing
 local lastSwing, lastBlow, unanswered = LONG_AGO, LONG_AGO, LONG_AGO -- when each last happened
 local swingBefore = LONG_AGO -- when the swing before the last started (the other hand's, with two weapons)
+local lastShot = LONG_AGO -- when the last ranged swing started (Auto Shot, a wand)
 local unansweredSpell -- the spell of the cast that `unanswered` is the time of
 local settled = {} -- spell ID -> true once a school the player is known to deal answered its cast
 local channeling = false
@@ -65,7 +68,7 @@ local schools = {} -- school mask -> { proofs, seen, last, proved }; hits in the
 local function Clear()
     head, tail, channeling = 1, 0, false
     firstLine, lastLine = 1, 0
-    lastSwing, lastBlow, unanswered, swingBefore = LONG_AGO, LONG_AGO, LONG_AGO, LONG_AGO
+    lastSwing, lastBlow, unanswered, swingBefore, lastShot = LONG_AGO, LONG_AGO, LONG_AGO, LONG_AGO, LONG_AGO
 end
 
 local function Push(wait, spellID, missile)
@@ -106,6 +109,10 @@ end
 local function TakeLine(now, youngest, oldest, ofSwing)
     while firstLine <= lastLine and now - lines[firstLine] > LINE_WAIT do
         firstLine = firstLine + 1
+    end
+    if firstLine > lastLine then
+        firstLine, lastLine = 1, 0 -- start over, or the list would grow for as long as the session lasts
+        return nil
     end
     for i = firstLine, lastLine do
         local age, gap, earlier = now - lines[i], lines[i] - lastSwing, lines[i] - swingBefore
@@ -168,6 +175,8 @@ function ns.IsMine(unit, hit, school)
         -- lines have no hit of their own (a heal on someone else, mana gained, a kill) and are left alone, or
         -- anyone's weapon hit could take them. A strike's hit comes in the frame of its line.
         local when = TakeLine(now, SWING_HIT, LINE_WAIT, true) or TakeLine(now, 0, SAME_FRAME)
+            or now - lastShot <= SHOOTING and TakeLine(now, 0, SHOT_FRESH) -- a shot's line isn't a swing's
+            or hit and not known and TakeLine(now, 0, LINE_FRESH) -- it may be a spell's hit
         if when then
             DropSwing(when)
             return true
@@ -254,6 +263,8 @@ frame:SetScript("OnEvent", function(_, event, _, arg2, spellID, _, order)
         if arg2 ~= RANGED_SWING then -- a shot is also a cast (Auto Shot, a wand's Shoot), and that is its credit
             swingBefore, lastSwing = lastSwing, GetTime()
             Push(SWING_WAIT, false, false)
+        else
+            lastShot = GetTime()
         end
     elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
         channeling = true

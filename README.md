@@ -103,7 +103,9 @@ The addon runs inside the game's Lua sandbox, so it can't touch files, the netwo
 - **Untrusted input:** that settings file and what you type after `/bsct`. Every saved value is checked on
   login against a fixed type, range or list of choices, and anything else is replaced with the default. Slash
   input is matched against two fixed words and is never run as code.
-- **Game settings it can change:** one, Blizzard's floating damage numbers, and only when you click its checkbox.
+- **Game settings it can change:** two. Blizzard's floating damage numbers, only when you click its checkbox. And
+  whether the game sends combat log lines while the Combat Log tab is hidden, which it switches on while
+  **Only my hits** is selected and during a `/bsct debug` recording.
 - **Protected frames:** it only anchors its own text to a nameplate. It never moves, hides or reads Blizzard's
   frames, and does nothing that needs to be out of combat.
 - **Nothing to configure:** no accounts, keys or credentials.
