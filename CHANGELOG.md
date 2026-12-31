@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- **Only my hits (best guess)**, a new choice for **Show damage on**. Forever doesn't tell addons who dealt a
+  hit, so in a group other players' damage on your enemies showed too. This choice pairs each hit with a line of
+  the game's own combat log: with the Combat Log filter on **My actions**, a hit with a line is yours. Without
+  lines it falls back to the timing of your casts and swings. It can still let a group member's hit through and
+  can hide one of yours; the README says when. While it is selected the addon keeps the game sending combat log
+  lines when the Combat Log tab is hidden. Built on paladin recordings, untested on other classes. Hits it hides
+  don't take a spell icon, so your own hits keep theirs.
+
 ### Changed
 
 - `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line.

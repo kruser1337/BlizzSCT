@@ -2,9 +2,10 @@
 --
 -- Forever closes the combat log to addons, so the numbers come from UNIT_COMBAT, which says what happened to a
 -- unit: (unit, action, flag, amount, school). It doesn't say who did it or with which spell. So "my damage only"
--- is approximated by which enemies you are fighting (the Show damage on setting), and the spell icon is matched
--- by timing in Icons.lua. Forever can also hand any of these values out as a secret, which addon code may
--- display but not compare or calculate with; every value is checked with issecretvalue before it's looked at.
+-- is approximated by which enemies you are fighting (the Show damage on setting) or guessed from what the player
+-- just did (Mine.lua), and the spell icon is matched by timing in Icons.lua. Forever can also hand any of these
+-- values out as a secret, which addon code may display but not compare or calculate with; every value is checked
+-- with issecretvalue before it's looked at.
 local addonName, ns = ...
 
 local issecretvalue = issecretvalue
@@ -49,21 +50,31 @@ end
 
 local function OnUnitCombat(unit, action, flag, amount, school)
     local anchor = plates[unit]
+    local scope = db.scope
     if anchor then
-        if db.scope ~= "all" and not (db.scope == "fighting" and Fighting(unit) or Is(unit, "target")) then
+        if scope == "target" and not Is(unit, "target") or scope ~= "target" and scope ~= "all"
+            and not Fighting(unit) then
             return
         end
-    elseif unit ~= "player" or not db.showIncoming then
-        return -- target, party1 and the like: the same hit as a nameplate's, or nowhere to draw it
+    else
+        if unit == "player" and scope == "mine" and not issecretvalue(action) and action == "HEAL" then
+            ns.MineHealed()
+        end
+        if unit ~= "player" or not db.showIncoming then
+            return -- target, party1 and the like: the same hit as a nameplate's, or nowhere to draw it
+        end
     end
 
     local hit = issecretvalue(action) or action == "WOUND"
     if not hit and not MISSES[action] then
         return -- a heal, or something else that isn't drawn
     end
+    if anchor and scope == "mine" and not ns.IsMine(unit, hit, school) then
+        return -- someone else's, by the look of it; it takes no icon either, so the player's own keep theirs
+    end
     -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
     local icon
-    if anchor and db.icons and (db.scope ~= "all" or Fighting(unit)) then
+    if anchor and db.icons and (scope ~= "all" or Fighting(unit)) then
         icon = ns.TakeIcon(unit, school)
         if ns.log then
             ns.log("  icon", unit, icon)
@@ -126,6 +137,7 @@ function ns.Apply()
     ns.look = ns.look + 1
     baseR, baseG, baseB = CreateColorFromHexString(db.color):GetRGB()
     ns.ApplyIcons(db.enabled and db.icons)
+    ns.ApplyMine(db.enabled and db.scope == "mine")
     for event, wanted in pairs({ UNIT_COMBAT = db.enabled, PARTY_KILL = db.enabled and db.killSound ~= 0 }) do
         if wanted then
             frame:RegisterEvent(event)
