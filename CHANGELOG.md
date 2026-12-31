@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line.
+
 ## 2.2.0
 
 ### Fixed
