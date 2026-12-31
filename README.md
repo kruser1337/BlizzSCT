@@ -62,7 +62,7 @@ of damage-over-time spells themselves get no icon. If the guesses bother you, tu
 | --- | --- |
 | `/bsct` | Opens the settings. |
 | `/bsct test` | Shows sample numbers on your target's nameplate, or mid-screen without a target. |
-| `/bsct debug` | Records the next 600 combat events for a bug report. `/reload` afterwards to save them. |
+| `/bsct debug` | Records the next 1200 combat events for a bug report. `/reload` afterwards to save them. |
 
 To see each hit only once, turn off **Blizzard's damage numbers** on the same page. That checkbox changes the
 game's own setting, so it stays as you left it if you remove the addon.

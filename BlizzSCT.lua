@@ -155,9 +155,13 @@ local function Test()
     end
 end
 
--- /bsct debug: records what the client delivers for the next 600 events (hits, casts, swings, and what the
+-- /bsct debug: records what the client delivers for the next 1200 events (hits, casts, swings, and what the
 -- addon made of them) into the saved variable BlizzSCTDebug, which is written to disk on /reload or logout and
 -- stays there until the next recording.
+--
+-- It also records COMBAT_LOG_MESSAGE, the lines the game writes to the Combat Log chat tab. Their text is
+-- wrapped so addons can't read it, but the tab's filter (My actions, by default) decides which lines exist at
+-- all, so a line arriving with a hit may say whose hit it was. Wrapped parts are recorded as <K>.
 local function Debug()
     local lines, start = {}, GetTime()
     BlizzSCTDebug = lines
@@ -174,13 +178,28 @@ local function Debug()
                 tostring(C_Spell.IsAutoRepeatSpell(c)), tostring(info and info.maxRange))
         end
         lines[#lines + 1] = line
-        if #lines >= 600 then
+        if #lines >= 1200 then
             ns.log = nil
             handlers.UNIT_COMBAT = OnUnitCombat
+            pcall(frame.UnregisterEvent, frame, "COMBAT_LOG_MESSAGE")
             print("BlizzSCT: debug recording done. /reload to save it.")
         end
     end
+    -- The game sends the lines only while "filtered events" are on, and turns them off when the Combat Log tab
+    -- is hidden. The recording turns them back on, and says each time it had to.
+    local function KeepLines(why)
+        local on = C_CombatLog and C_CombatLog.AreFilteredEventsEnabled and C_CombatLog.AreFilteredEventsEnabled()
+        if not issecretvalue(on) and on == false then
+            ns.log("combatlog", "lines were off " .. why,
+                "turned on=" .. tostring(pcall(C_CombatLog.SetFilteredEventsEnabled, true)))
+        end
+        return on
+    end
     handlers.UNIT_COMBAT = function(unit, action, flag, amount, school)
+        KeepLines("at a hit")
+        if not ns.log then
+            return OnUnitCombat(unit, action, flag, amount, school)
+        end
         ns.log("UNIT_COMBAT", unit, action, flag, amount, school)
         if ns.log and plates[unit] then
             ns.log("  nameplate", unit, "target=" .. tostring(Is(unit, "target")),
@@ -188,6 +207,20 @@ local function Debug()
         end
         OnUnitCombat(unit, action, flag, amount, school)
     end
+    handlers.COMBAT_LOG_MESSAGE = function(text, r, g, b, order)
+        if ns.log then
+            if not issecretvalue(text) and type(text) == "string" then
+                text = ("%d chars: %s"):format(#text, text:gsub("|K.-|k", "<K>"):gsub("%s+", "_"):sub(1, 160))
+            end
+            ns.log("COMBAT_LOG_MESSAGE", text, r, g, b, order)
+        end
+    end
+    local filter = Blizzard_CombatLog_CurrentSettings
+    ns.log("combatlog", "listening=" .. tostring(pcall(frame.RegisterEvent, frame, "COMBAT_LOG_MESSAGE")),
+        "restricted=" .. tostring(C_CombatLog and C_CombatLog.IsCombatLogRestricted
+            and C_CombatLog.IsCombatLogRestricted()),
+        "filter=" .. tostring(type(filter) == "table" and filter.name or filter),
+        "tab=" .. tostring(COMBATLOG ~= nil), "lines=" .. Describe(KeepLines("at the start")))
     local settings = {}
     for key, value in pairs(db) do
         settings[#settings + 1] = key .. "=" .. tostring(value)
@@ -202,7 +235,7 @@ local function Debug()
     for _, name in ipairs({ "Plater", "BetterBlizzFrames" }) do
         ns.log("addon", name, C_AddOns and C_AddOns.IsAddOnLoaded(name))
     end
-    print("BlizzSCT: recording the next 600 combat events. Fight something, then /reload to save it.")
+    print("BlizzSCT: recording the next 1200 combat events. Fight something, then /reload to save it.")
 end
 
 frame:RegisterEvent("ADDON_LOADED")
