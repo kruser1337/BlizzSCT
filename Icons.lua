@@ -29,7 +29,7 @@ local PHYSICAL = 1 -- the school mask of a weapon swing
 local ECHO = 0 -- in place of an icon: the swing that a melee strike just replaced, whose hit is the strike's
 local icons, expires, head, tail = {}, {}, 1, 0 -- the waiting sources, oldest at head; an icon of false is a swing
 local melee = {} -- whether each waiting source is a melee one
-local spells = {} -- spell ID -> { icon, wait }, or false for a spell that deals no damage of its own
+local spells = {} -- spell ID -> { icon, wait, ranged }, or false for a spell that deals no damage of its own
 local channel -- the icon of the spell being channeled, whose ticks have no cast of their own
 local lastIcon, lastUnit, lastTime, lastMelee = nil, nil, 0, false -- the source the last hit took
 
@@ -57,13 +57,16 @@ local function Spell(spellID)
         if not helpful and not attack then
             local info, icon = C_Spell.GetSpellInfo(spellID), C_Spell.GetSpellTexture(spellID)
             if info and icon then
-                spell = { icon, (info.maxRange or 0) > MELEE_RANGE and RANGED_WAIT or MELEE_WAIT }
+                local ranged = (info.maxRange or 0) > MELEE_RANGE
+                spell = { icon, ranged and RANGED_WAIT or MELEE_WAIT, ranged }
             end
         end
         spells[spellID] = spell
     end
     return spell
 end
+
+ns.SpellSource = Spell -- Mine.lua reads the same casts
 
 -- The icon for a hit of `school` on `unit`, or nil. The school can be a secret or missing; then any source fits.
 function ns.TakeIcon(unit, school)

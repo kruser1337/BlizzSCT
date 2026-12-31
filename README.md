@@ -25,15 +25,41 @@ consequences you should know before installing:
 
 | You might expect | What you get |
 | --- | --- |
-| Only my own damage | Every hit on the enemy. Solo, that is your damage and your pet's. In a group, other players' hits on the same enemy show too. |
+| Only my own damage | Every hit on the enemy. Solo, that is your damage and your pet's. In a group, other players' hits on the same enemy show too, unless you pick **Only my hits**, which is a guess. |
 | The right spell icon on every hit | A good guess. See [Spell icons](#spell-icons). |
 | A kill sound for my kills only | It plays for kills by you and your group. |
 
 The **Show damage on** setting narrows it down as far as the game allows:
 
 - **Enemies I'm fighting** (default): your target, your pet's target, and enemies you have threat on.
+- **Only my hits (best guess)**: among those enemies, only the hits that look like yours. See below.
 - **My target only**
 - **Every enemy nameplate**
+
+### Only my hits
+
+The game writes a line to its Combat Log chat tab for everything that passes the tab's filter. Addons can't read
+those lines, but they are told when one is written. With the filter on **My actions**, which is the default, every
+line is something you or your pet did. **Only my hits** pairs each hit on an enemy with one of those lines: a hit
+with a line is yours, a hit without one is someone else's.
+
+What it needs:
+
+- **The Combat Log filter on "My actions".** With another filter, or before the first line has arrived, the addon
+  falls back to guessing from the timing of your own casts and melee swings, which is less exact.
+- **The game sending the lines.** The game stops when the Combat Log tab is hidden, so while this choice is
+  selected the addon switches them back on (`C_CombatLog.SetFilteredEventsEnabled`). Nothing else about your
+  combat log is changed.
+
+It is still a guess, and it can be wrong in both directions:
+
+- **A group member's hit can show.** A melee hit of theirs that lands between your swing and your own hit can take
+  your swing's line. Your heals on others and your kills write lines too, and such a line can vouch for a hit that
+  lands in the same moment.
+- **A hit of yours can be hidden**, when someone else's hit took its line first.
+
+It was built on recordings of a paladin. Other classes are untested; if it hides your damage, switch back to
+**Enemies I'm fighting** and send a `/bsct debug` recording.
 
 Numbers appear on nameplates, so enemy nameplates have to be on.
 

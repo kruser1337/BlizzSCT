@@ -9,6 +9,9 @@ local SCHEMA = {
     enabled = { true },
     scope = { "fighting", choices = {
         { "fighting", "Enemies I'm fighting", "Your target, your pet's target, and every enemy you have threat on." },
+        { "mine", "Only my hits (best guess)", "Among the enemies you're fighting, only hits that the game's combat "
+            .. "log lists as yours. Needs the Combat Log filter on My actions. Can let a group member's hit "
+            .. "through, and can drop one of yours." },
         { "target", "My target only" },
         { "all", "Every enemy nameplate", "Also shows what other players do to enemies you aren't fighting." },
     } },
@@ -155,7 +158,8 @@ function ns.RegisterSettings()
     Header("Damage numbers")
     Checkbox("enabled", "Enable", "Show damage numbers on enemy nameplates. Try them with /bsct test.")
     Dropdown("scope", "Show damage on", "Forever doesn't tell addons who dealt a hit, only which enemy took it. "
-        .. "So in a group, another player's damage on the same enemy shows too.")
+        .. "So in a group, another player's damage on the same enemy shows too. Only my hits pairs each hit "
+        .. "with your combat log to tell which are yours.")
     Checkbox("showMisses", "Misses and avoids", "Miss, Dodge, Parry, Block, Resist, Immune and the like.")
     Checkbox("showIncoming", "Damage I take", "Shows the damage you take in the middle of the screen.")
     local cvar = BlizzardDamageCVar()

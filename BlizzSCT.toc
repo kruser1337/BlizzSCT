@@ -9,4 +9,5 @@
 Options.lua
 Display.lua
 Icons.lua
+Mine.lua
 BlizzSCT.lua
