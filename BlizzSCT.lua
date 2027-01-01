@@ -65,6 +65,50 @@ local Draw
 -- are settled in the next frame, the last one first, since a tick's line follows it at once.
 local waiting, waitingCount, settling = {}, 0, false
 
+-- Hits that no combat log line claimed, kept for a moment: a damage shield's hit has no line and comes before
+-- the blow it answers. Mine.lua picks the ones a blow on the player vouches for.
+local HELD, HELD_FOR = 16, 1
+local held, heldCount = {}, 0
+
+local function Hold(from)
+    local now = GetTime()
+    local kept = 0
+    for i = 1, heldCount do -- drop the ones no blow came for, and the oldest when the list is full
+        local hit = held[i]
+        if now - hit.at <= HELD_FOR and (i > 1 or heldCount < HELD) then
+            kept = kept + 1
+            held[i], held[kept] = held[kept], hit
+        end
+    end
+    heldCount = kept + 1
+    local hit = held[heldCount]
+    if not hit then
+        hit = {}
+        held[heldCount] = hit
+    end
+    hit.unit, hit.anchor, hit.flag, hit.amount = from.unit, from.anchor, from.flag, from.amount
+    hit.school, hit.at, hit.mine = from.school, now, false
+end
+
+-- A weapon wounded the player: draw the held hits that were their damage shield's answer.
+local function Struck()
+    if not ns.MineStruck(held, heldCount) then -- it counts every blow, also one with no hit before it
+        return
+    end
+    for i = 1, heldCount do
+        local hit = held[i]
+        if hit.mine and hit.anchor and plates[hit.unit] == hit.anchor then
+            if ns.log then
+                ns.log("  shield", hit.unit, ("age=%.3f"):format(GetTime() - hit.at))
+            end
+            Draw(hit.unit, hit.anchor, true, nil, hit.flag, hit.amount, hit.school)
+        end
+        if hit.mine then
+            hit.anchor, hit.flag, hit.amount = nil, nil, nil
+        end
+    end
+end
+
 local function Settle()
     settling = false
     local count = waitingCount
@@ -77,6 +121,8 @@ local function Settle()
         local hit = waiting[i]
         if hit.mine and db.scope == "mine" then
             Draw(hit.unit, hit.anchor, true, nil, hit.flag, hit.amount, hit.school)
+        elseif db.scope == "mine" and ns.MineHold(hit.unit, hit.school) then
+            Hold(hit)
         end
         hit.anchor, hit.flag, hit.amount, hit.school = nil, nil, nil, nil
     end
@@ -107,6 +153,9 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     else
         if scope == "mine" and not issecretvalue(action) and action == "HEAL" and InGroup(unit) then
             ns.MineHealed()
+        elseif scope == "mine" and unit == "player" and not issecretvalue(action) and action == "WOUND"
+            and not issecretvalue(school) and school == 1 then
+            Struck()
         end
         if unit ~= "player" or not db.showIncoming then
             return -- target, party1 and the like: the same hit as a nameplate's, or nowhere to draw it

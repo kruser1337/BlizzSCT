@@ -83,11 +83,17 @@ For every class:
   pet's target shows.
 - A bleed's tick can take the line of a swing that hasn't landed yet. The tick's own line then pays for the
   swing's hit.
+- A damage shield (Retribution Aura, Thorns) can hit back without writing a line. The game reports that hit when
+  the enemy starts its swing, and your wound when the swing lands, about three quarters of a second later. Such a
+  hit is held and shown when the blow lands. That only starts once hits of that school have come before four
+  blows in five, so the first few stay hidden, and a weapon-school shield (spikes) always does.
 
 How it was checked:
 
-- **Paladin**, against a recording made with this addon and the game's own combat log file: 130 of 132 of the
-  player's hits drawn, 37 of 39 hits of other players hidden.
+- **Paladin**, against recordings made with this addon and the game's own combat log file. Among other players:
+  130 of 132 of the player's hits drawn, 37 of 39 hits of other players hidden. A second fight with Retribution
+  Aura on, played in game with an earlier build that hid the aura's hits: replayed through this one, 133 of 140
+  drawn and all 60 hits of other players hidden.
 - **Warlock and warrior**, against the labelled recordings that
   [NameplateSCT Reforged](https://github.com/dbspringer/nameplatesct-reforged) keeps for its own tests, replayed
   through this addon. Alone, 1616 of 1654 hits of the player and the pet were drawn (98%). In dungeon groups
@@ -97,8 +103,8 @@ How it was checked:
   players of [BattleText Forever](https://github.com/severd8/battletextforever) recorded for its tests. Those
   come with that addon's verdict for each hit, not with the game's log, so this measures agreement with it:
   druid 94% of 852 hits, hunter 96% of 89, mage 17 of 17, priest 95% of 353, rogue 42 of 46, shaman 90% of
-  235, paladin 91% of 205, warlock 93% of 84. Most disagreements are damage shields that wrote no line
-  (Thorns, a spiked shield): those stay hidden.
+  235, paladin 91% of 205 before damage shields were shown (that addon's verdicts count a shield's hit as not
+  the player's), warlock 93% of 84.
 - **Warrior**: one labelled recording with two weapons (76 of 80 hits drawn), and two unlabelled ones of
   Heroic Strike from the same addon, fought alone: all 19 hits drawn.
 

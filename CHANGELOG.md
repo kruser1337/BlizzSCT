@@ -12,8 +12,9 @@
   lines when the Combat Log tab is hidden. Hits it hides don't take a spell icon, so your own hits keep theirs.
   A few rules depend on your class and are chosen at login: late swings, Windfury, casters' weapon hits. A
   hit takes the line beside it (a direct hit's comes just before, a tick's just after), so a hit with no line
-  yet is drawn one frame later. Checked against recorded fights of every class; the
-  README has the numbers.
+  yet is drawn one frame later. A damage shield's hit (Retribution Aura, Thorns) has no line; it is shown when
+  the blow it answers lands, once the shield has proven itself over a few blows. Checked against recorded
+  fights of every class; the README has the numbers.
 
 ### Changed
 
