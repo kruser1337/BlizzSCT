@@ -554,13 +554,13 @@ function ns.MineLate(number, school)
     return true
 end
 
--- A damage shield (Retribution Aura, Thorns) can answer a blow without a combat log line. In a paladin's
--- recordings every blow that wounded the player (34 of 34) had such a hit 0.63 to 0.8 s before it: the game
--- reports the shield's hit when the enemy starts its swing, and the player's wound when it lands. So BlizzSCT.lua
--- holds a hit that no line claimed, and the blow that follows shows it. A school has to prove itself first:
--- other players' spells land before a blow by chance, but not before four blows in five.
-local SHIELD_FROM, SHIELD_WAIT = 0.3, 0.9
-local SHIELD_BLOWS, SHIELD_SHARE, SHIELD_KEEP = 4, 0.8, 10
+-- A damage shield (Retribution Aura, Thorns) can answer a blow without a combat log line. The game reports the
+-- shield's hit when the enemy starts its swing, and the blow on the player when it lands: 0.2 to 0.9 s later in a
+-- paladin's recordings, steady for one enemy, and for a blocked blow as for one that wounds. So BlizzSCT.lua holds
+-- a hit that no line claimed, and the blow that follows shows it. A school has to prove itself first. Alone that
+-- takes three blows; in a group other players' spells land before a blow by chance, so it takes four in five.
+local SHIELD_FROM, SHIELD_WAIT = 0.15, 1
+local SHIELD_BLOWS, SHIELD_SHARE, SHIELD_SHARE_GROUP, SHIELD_KEEP = 3, 0.4, 0.8, 10
 local shields = {}
 
 -- Whether a hit that no line claimed is worth holding for the blow that may follow it.
@@ -570,13 +570,19 @@ function ns.MineHold(unit, school)
     end
     local other = unit .. "target"
     local me = UnitIsUnit(other, "player")
-    return issecretvalue(me) or me or not UnitExists(other) -- an enemy that swings at someone else isn't it
+    local hold = issecretvalue(me) or me or not UnitExists(other) -- an enemy that swings at someone else isn't it
+    if ns.log then
+        ns.log("  held", unit, "school=" .. school,
+            "onme=" .. (issecretvalue(me) and "<secret>" or tostring(me)), "target=" .. tostring(UnitExists(other)))
+    end
+    return hold and true or false
 end
 
--- The player was wounded by a weapon. `held` are BlizzSCT.lua's held hits, the oldest first, each with `at` and
--- `school`. One hit of each proven school is marked `mine`; returns whether any was.
+-- A weapon's blow landed on the player, wounding or blocked. `held` are BlizzSCT.lua's held hits, the oldest
+-- first, each with `at` and `school`. One hit of each proven school is marked `mine`; returns whether any was.
 function ns.MineStruck(held, count)
     local now, any = GetTime(), false
+    local share = IsInGroup and IsInGroup() and SHIELD_SHARE_GROUP or SHIELD_SHARE
     for _, tally in pairs(shields) do
         tally.found = false
     end
@@ -602,7 +608,7 @@ function ns.MineStruck(held, count)
         local hit = tally.found
         if hit then
             tally.hits, tally.found = tally.hits + 1, false
-            if tally.hits >= SHIELD_BLOWS and tally.hits >= SHIELD_SHARE * tally.blows then
+            if tally.hits >= SHIELD_BLOWS and tally.hits >= share * tally.blows then
                 hit.mine, any = true, true
             end
         end

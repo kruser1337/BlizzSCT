@@ -84,16 +84,17 @@ For every class:
 - A bleed's tick can take the line of a swing that hasn't landed yet. The tick's own line then pays for the
   swing's hit.
 - A damage shield (Retribution Aura, Thorns) can hit back without writing a line. The game reports that hit when
-  the enemy starts its swing, and your wound when the swing lands, about three quarters of a second later. Such a
-  hit is held and shown when the blow lands. That only starts once hits of that school have come before four
-  blows in five, so the first few stay hidden, and a weapon-school shield (spikes) always does.
+  the enemy starts its swing, and the blow on you when the swing lands, 0.2 to 0.9 s later. Such a hit is held
+  and shown when the blow lands, wounding or blocked, if the enemy is on you. A school has to prove itself first:
+  alone that takes three blows, in a group four blows in five, so the first few stay hidden. A weapon-school
+  shield (spikes) always does.
 
 How it was checked:
 
 - **Paladin**, against recordings made with this addon and the game's own combat log file. Among other players:
   130 of 132 of the player's hits drawn, 37 of 39 hits of other players hidden. A second fight with Retribution
-  Aura on, played in game with an earlier build that hid the aura's hits: replayed through this one, 133 of 140
-  drawn and all 60 hits of other players hidden.
+  Aura on, recorded in game with earlier builds that hid the aura's hits and replayed through this one: among
+  other players 134 of 140 drawn and all 60 hits of other players hidden; alone 165 of 174 drawn.
 - **Warlock and warrior**, against the labelled recordings that
   [NameplateSCT Reforged](https://github.com/dbspringer/nameplatesct-reforged) keeps for its own tests, replayed
   through this addon. Alone, 1616 of 1654 hits of the player and the pet were drawn (98%). In dungeon groups
