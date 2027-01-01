@@ -43,6 +43,11 @@ those lines, but they are told when one is written. With the filter on **My acti
 line is something you or your pet did. **Only my hits** pairs each hit on an enemy with one of those lines: a hit
 with a line is yours, a hit without one is someone else's.
 
+The game sends a hit and its line next to each other: a direct hit comes right after its line, and a tick of
+damage over time right before it. A swing is the exception: its line comes when the swing starts, and the hit
+lands up to a second and a half later. So a hit takes the line beside it, a weapon hit can take a swing's
+earlier line, and a hit with no line before it is decided one frame later, once its line could have followed.
+
 What it needs:
 
 - **The Combat Log filter on "My actions".** With another filter, or before the first line has arrived, the addon
@@ -54,12 +59,52 @@ What it needs:
 It is still a guess, and it can be wrong in both directions:
 
 - **A group member's hit can show.** A melee hit of theirs that lands between your swing and your own hit can take
-  your swing's line. Your heals on others and your kills write lines too, and such a line can vouch for a hit that
-  lands in the same moment.
+  your swing's line. A line with no hit of its own, such as mana you gain, can vouch for a hit that lands in the
+  same moment. Your killing blows and your heals on yourself, your pet and your group are left out.
 - **A hit of yours can be hidden**, when someone else's hit took its line first.
 
-It was built on recordings of a paladin. Other classes are untested; if it hides your damage, switch back to
-**Enemies I'm fighting** and send a `/bsct debug` recording.
+#### Classes
+
+The rules are the same for every class except where a class needs its own, which is chosen when you log in:
+
+| Class | What is different |
+|---|---|
+| Warrior, rogue, hunter, druid | A swing's hit can land up to 1.6 s after its line (two weapons, a druid's forms), so the line waits that long. |
+| Shaman | The same, and the extra attacks of Windfury Weapon take the lines that follow a swing or a strike. |
+| Mage, priest, warlock | Nothing they do themselves is physical except a swing, so a weapon hit only takes a swing's line and can't take a spell's or a wand's. |
+| Paladin | A swing's line waits 1.2 s. |
+
+For every class:
+
+- While you are shooting (a wand, a bow, Auto Shot), a line can be up to 0.35 s older than its hit.
+- A spell that flies can write its line up to 0.35 s before it lands; the line counts if it came after the cast.
+- A miss has no line. It takes your swing, or the cast it answers.
+- With a pet, its swings are paired with their own lines. Until the first one has been, every weapon hit on the
+  pet's target shows.
+- A bleed's tick can take the line of a swing that hasn't landed yet. The tick's own line then pays for the
+  swing's hit.
+
+How it was checked:
+
+- **Paladin**, against a recording made with this addon and the game's own combat log file: 130 of 132 of the
+  player's hits drawn, 37 of 39 hits of other players hidden.
+- **Warlock and warrior**, against the labelled recordings that
+  [NameplateSCT Reforged](https://github.com/dbspringer/nameplatesct-reforged) keeps for its own tests, replayed
+  through this addon. Alone, 1616 of 1654 hits of the player and the pet were drawn (98%). In dungeon groups
+  87% were, and 93% of other players' hits were hidden. The pet's swings do worst in a group: a party member's
+  weapon hit on the same enemy can take the line of a swing that is still on its way.
+- **Druid, hunter, mage, priest, rogue, shaman** (and paladin and warlock again), against the fights that
+  players of [BattleText Forever](https://github.com/severd8/battletextforever) recorded for its tests. Those
+  come with that addon's verdict for each hit, not with the game's log, so this measures agreement with it:
+  druid 94% of 852 hits, hunter 96% of 89, mage 17 of 17, priest 95% of 353, rogue 42 of 46, shaman 90% of
+  235, paladin 91% of 205, warlock 93% of 84. Most disagreements are damage shields that wrote no line
+  (Thorns, a spiked shield): those stay hidden.
+- **Warrior**: one labelled recording with two weapons (76 of 80 hits drawn), and two unlabelled ones of
+  Heroic Strike from the same addon, fought alone: all 19 hits drawn.
+
+None of this was tested in game here except the paladin. If the mode hides your damage, switch back to
+**Enemies I'm fighting**
+and send a `/bsct debug` recording; it notes your class and level.
 
 Numbers appear on nameplates, so enemy nameplates have to be on.
 

@@ -9,12 +9,16 @@
   the game's own combat log: with the Combat Log filter on **My actions**, a hit with a line is yours. Without
   lines it falls back to the timing of your casts and swings. It can still let a group member's hit through and
   can hide one of yours; the README says when. While it is selected the addon keeps the game sending combat log
-  lines when the Combat Log tab is hidden. Built on paladin recordings, untested on other classes. Hits it hides
-  don't take a spell icon, so your own hits keep theirs.
+  lines when the Combat Log tab is hidden. Hits it hides don't take a spell icon, so your own hits keep theirs.
+  A few rules depend on your class and are chosen at login: late swings, Windfury, casters' weapon hits. A
+  hit takes the line beside it (a direct hit's comes just before, a tick's just after), so a hit with no line
+  yet is drawn one frame later. Checked against recorded fights of every class; the
+  README has the numbers.
 
 ### Changed
 
-- `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line.
+- `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line, and notes
+  your class and level.
 
 ## 2.2.0
 

@@ -48,6 +48,54 @@ local function Fighting(unit)
     return issecretvalue(threat) or threat ~= nil -- when the game won't say, show the hit
 end
 
+-- Whether `unit` is one whose heals Mine.lua is told of: the player, their pet and their group, each by one name
+-- only, since a raid member is also "player" or a party member.
+local function InGroup(unit)
+    if unit == "player" or unit == "pet" then
+        return true
+    elseif IsInRaid() then
+        return unit:find("^raid%d+$") ~= nil and not Is(unit, "player")
+    end
+    return unit:find("^party%d$") ~= nil
+end
+
+local Draw
+
+-- Hits that Only my hits can't decide yet: a tick's combat log line comes after the hit, in the same frame. They
+-- are settled in the next frame, the last one first, since a tick's line follows it at once.
+local waiting, waitingCount, settling = {}, 0, false
+
+local function Settle()
+    settling = false
+    local count = waitingCount
+    waitingCount = 0
+    for i = count, 1, -1 do
+        local hit = waiting[i]
+        hit.mine = ns.MineLate(hit.number, hit.school)
+    end
+    for i = 1, count do
+        local hit = waiting[i]
+        if hit.mine and db.scope == "mine" then
+            Draw(hit.unit, hit.anchor, true, nil, hit.flag, hit.amount, hit.school)
+        end
+        hit.anchor, hit.flag, hit.amount, hit.school = nil, nil, nil, nil
+    end
+end
+
+local function Wait(unit, anchor, flag, amount, school, number)
+    waitingCount = waitingCount + 1
+    local hit = waiting[waitingCount]
+    if not hit then
+        hit = {}
+        waiting[waitingCount] = hit
+    end
+    hit.unit, hit.anchor, hit.flag, hit.amount, hit.school, hit.number = unit, anchor, flag, amount, school, number
+    if not settling then
+        settling = true
+        C_Timer.After(0, Settle)
+    end
+end
+
 local function OnUnitCombat(unit, action, flag, amount, school)
     local anchor = plates[unit]
     local scope = db.scope
@@ -57,7 +105,7 @@ local function OnUnitCombat(unit, action, flag, amount, school)
             return
         end
     else
-        if unit == "player" and scope == "mine" and not issecretvalue(action) and action == "HEAL" then
+        if scope == "mine" and not issecretvalue(action) and action == "HEAL" and InGroup(unit) then
             ns.MineHealed()
         end
         if unit ~= "player" or not db.showIncoming then
@@ -69,9 +117,20 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     if not hit and not MISSES[action] then
         return -- a heal, or something else that isn't drawn
     end
-    if anchor and scope == "mine" and not ns.IsMine(unit, hit, school) then
-        return -- someone else's, by the look of it; it takes no icon either, so the player's own keep theirs
+    if anchor and scope == "mine" then
+        local mine, number = ns.IsMine(unit, hit, school)
+        if mine == nil then
+            return Wait(unit, anchor, flag, amount, school, number) -- its line may still come in this frame
+        elseif not mine then
+            return -- someone else's, by the look of it; it takes no icon either, so the player's own keep theirs
+        end
     end
+    Draw(unit, anchor, hit, action, flag, amount, school)
+end
+
+-- Draws a hit or a miss that passed the Show damage on setting.
+function Draw(unit, anchor, hit, action, flag, amount, school)
+    local scope = db.scope
     -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
     local icon
     if anchor and db.icons and (scope ~= "all" or Fighting(unit)) then
@@ -233,6 +292,7 @@ local function Debug()
             and C_CombatLog.IsCombatLogRestricted()),
         "filter=" .. tostring(type(filter) == "table" and filter.name or filter),
         "tab=" .. tostring(COMBATLOG ~= nil), "lines=" .. Describe(KeepLines("at the start")))
+    ns.log("player", select(2, UnitClass("player")), "level=" .. tostring(UnitLevel("player")))
     local settings = {}
     for key, value in pairs(db) do
         settings[#settings + 1] = key .. "=" .. tostring(value)
