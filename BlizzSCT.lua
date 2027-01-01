@@ -67,7 +67,7 @@ local waiting, waitingCount, settling = {}, 0, false
 
 -- Hits that no combat log line claimed, kept for a moment: a damage shield's hit has no line and comes before
 -- the blow it answers. Mine.lua picks the ones a blow on the player vouches for.
-local HELD, HELD_FOR = 16, 1
+local HELD, HELD_FOR = 16, 1.1
 local held, heldCount = {}, 0
 
 local function Hold(from)
@@ -90,9 +90,13 @@ local function Hold(from)
     hit.school, hit.at, hit.mine = from.school, now, false
 end
 
--- A weapon wounded the player: draw the held hits that were their damage shield's answer.
+-- A weapon's blow landed on the player: draw the held hits that were their damage shield's answer.
 local function Struck()
-    if not ns.MineStruck(held, heldCount) then -- it counts every blow, also one with no hit before it
+    local any = ns.MineStruck(held, heldCount) -- it counts every blow, also one with no hit before it
+    if ns.log then
+        ns.log("  struck", "held=" .. heldCount, "shown=" .. tostring(any))
+    end
+    if not any then
         return
     end
     for i = 1, heldCount do
@@ -153,8 +157,8 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     else
         if scope == "mine" and not issecretvalue(action) and action == "HEAL" and InGroup(unit) then
             ns.MineHealed()
-        elseif scope == "mine" and unit == "player" and not issecretvalue(action) and action == "WOUND"
-            and not issecretvalue(school) and school == 1 then
+        elseif scope == "mine" and unit == "player" and not issecretvalue(action)
+            and (action == "WOUND" or action == "BLOCK") and not issecretvalue(school) and school == 1 then
             Struck()
         end
         if unit ~= "player" or not db.showIncoming then
