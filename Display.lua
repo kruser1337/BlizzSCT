@@ -15,6 +15,7 @@ local POP = 0.08 -- seconds a Fountain number takes to grow in
 local MOVE = 75 -- pixels a Rise or Fall number travels
 local LANE_GAP = 4 -- pixels between the middle of the nameplate and the near edge of a Fountain number
 local MAX_BEHIND = 3 -- lines a number may start behind its place, for hits that come faster than they clear
+local MAX_HOLD = 0.85 -- the most of its time a critical hit may stand still: the default hold at the default duration
 -- A spell icon is drawn inside the text, without the icon's built-in border. As part of the text it needs no
 -- layout of its own and fades, scales and moves with it. A size of 0 is the height of the text.
 local ICON = "|T%d:%d:%d:0:0:64:64:5:59:5:59|t"
@@ -229,6 +230,9 @@ function ns.Show(anchor, text, r, g, b, crit, amount)
 
     local style, duration = db.style, db.duration
     local hold = crit and db.critPop and db.critHold
+    if hold and hold > duration * MAX_HOLD then
+        hold = duration * MAX_HOLD -- or a hold as long as the number lives would leave no time to move and fade
+    end
     local state = lanes[anchor or root]
     if not state then
         state = { side = 1, start = {}, time = {}, size = {}, life = {}, fountain = {} }

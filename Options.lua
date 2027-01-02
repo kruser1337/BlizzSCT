@@ -97,6 +97,9 @@ function ns.LoadSettings()
         if def.media == "sound" and type(value) == "number" then
             value = value == 0 and "off" or ("kit:%.0f"):format(value) -- how 2.x saved a sound
         end
+        if key == "spread" and type(value) == "number" and value >= 0 and value < def.min then
+            value = def.min -- 2.x went down to 0
+        end
         if not Valid(def, value) then
             value = def[1]
         end
@@ -114,6 +117,15 @@ local function CVar(name)
     end
 end
 
+-- The game doesn't let addons switch nameplates on or off in combat.
+local function CanSetNameplates()
+    if InCombatLockdown() then
+        print("BlizzSCT: enemy nameplates can't be switched in combat. Try again after the fight.")
+        return false
+    end
+    return true
+end
+
 -- Turns Blizzard's own damage and healing numbers off and enemy nameplates on: the original's "Setup CVars".
 local function Setup()
     for _, name in ipairs({ "floatingCombatTextCombatDamage", "floatingCombatTextCombatHealing",
@@ -124,8 +136,11 @@ local function Setup()
             C_CVar.SetCVar(cvar, "0")
         end
     end
-    C_CVar.SetCVar("nameplateShowEnemies", "1")
-    print("BlizzSCT: Blizzard's floating damage and healing numbers are off, enemy nameplates are on.")
+    print("BlizzSCT: Blizzard's floating damage and healing numbers are off.")
+    if CanSetNameplates() then
+        C_CVar.SetCVar("nameplateShowEnemies", "1")
+        print("BlizzSCT: enemy nameplates are on.")
+    end
 end
 
 function ns.RegisterSettings()
@@ -190,7 +205,9 @@ function ns.RegisterSettings()
                 name, true, function()
                     return C_CVar.GetCVarBool(cvar)
                 end, function(value)
-                    C_CVar.SetCVar(cvar, value and "1" or "0")
+                    if cvar ~= "nameplateShowEnemies" or CanSetNameplates() then
+                        C_CVar.SetCVar(cvar, value and "1" or "0")
+                    end
                 end)
             Settings.CreateCheckbox(category, setting, tooltip .. " This is the game's own setting (" .. cvar .. ").")
         end

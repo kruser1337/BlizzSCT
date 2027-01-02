@@ -407,7 +407,6 @@ handlers.ADDON_LOADED = function(name)
     ns.Apply()
     frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
-    ns.RegisterSettings() -- last, so the numbers work even if the game's settings panel has changed
     C_Timer.After(3, function()
         if db.enabled and C_CVar.GetCVar("nameplateShowEnemies") == "0" then
             print("BlizzSCT: enemy nameplates are off, and the numbers are drawn on them. Turn them on under "
@@ -426,4 +425,6 @@ handlers.ADDON_LOADED = function(name)
             Settings.OpenToCategory(ns.category:GetID())
         end
     end
+
+    ns.RegisterSettings() -- last, so the numbers and /bsct work even if the game's settings panel has changed
 end
