@@ -3,9 +3,10 @@
 -- UNIT_COMBAT doesn't name the spell, but Forever still tells addons what the player and their pet cast
 -- (UNIT_SPELLCAST_SUCCEEDED, never secret for those two) and when the player's melee swings (PLAYER_SWING).
 -- Each cast and swing is a "source" waiting for its hit, and each hit on an enemy takes the oldest source still
--- waiting: a cast gives its icon, a swing gives the Attack icon. That is a match by timing, so it's right most of the
--- time and wrong when something with no source of its own lands in between, such as a damage-over-time tick,
--- the pet's melee, or another player's hit.
+-- waiting: a cast gives its icon, and a swing gives none but marks the hit as an auto attack, which the original
+-- BlizzSCT drew in white and without an icon. That is a match by timing, so it's right most of the time and
+-- wrong when something with no source of its own lands in between, such as a damage-over-time tick, the pet's
+-- melee, or another player's hit.
 --
 -- Forever reports a strike that replaces a swing (Raptor Strike, Heroic Strike) twice in the same moment: first
 -- as the spell's hit, with no damage, then as the swing's, with the damage. Display.lua draws nothing for a hit
@@ -32,9 +33,6 @@ local melee = {} -- whether each waiting source is a melee one
 local spells = {} -- spell ID -> { icon, wait, ranged }, or false for a spell that deals no damage of its own
 local channel -- the icon of the spell being channeled, whose ticks have no cast of their own
 local lastIcon, lastUnit, lastTime, lastMelee = nil, nil, 0, false -- the source the last hit took
-
-local ATTACK = 6603 -- the spell behind melee auto attack
-local attackIcon
 local CROWDED = 16 -- entries used up at the front of the queue before the rest is moved back to the start
 
 local function Clear()
@@ -89,7 +87,8 @@ end
 
 ns.SpellSource = Spell -- Mine.lua reads the same casts
 
--- The icon for a hit of `school` on `unit`, or nil. The school can be a secret or missing; then any source fits.
+-- The icon for a hit of `school` on `unit`; false if the hit is an auto attack's, which has none; nil if nothing
+-- the player did explains the hit. The school can be a secret or missing; then any source fits.
 function ns.TakeIcon(unit, school)
     local now = GetTime()
     Expire(now)
@@ -115,10 +114,6 @@ function ns.TakeIcon(unit, school)
             icon = false -- no hit came with it at once, so it was a swing of its own after all
         end
         lastIcon, lastUnit, lastTime, lastMelee = icon, unit, now, wasMelee
-        if not icon then
-            attackIcon = attackIcon or C_Spell.GetSpellTexture(ATTACK)
-            return attackIcon
-        end
         return icon
     elseif lastIcon and unit ~= lastUnit and now - lastTime <= AREA_WAIT then
         return lastIcon
@@ -156,7 +151,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, spellID)
     end
 end)
 
--- Called after any setting changes: listens only while the icons are wanted.
+-- Called after any setting changes: listens only while the icons, or the white of auto attacks, are wanted.
 function ns.ApplyIcons(wanted)
     Clear()
     if wanted then

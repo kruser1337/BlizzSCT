@@ -4,19 +4,26 @@ Floating damage numbers on enemy nameplates, for **World of Warcraft: Forever** 
 
 This is a fork of [Vast-Studios/BlizzSCT](https://github.com/Vast-Studios/BlizzSCT), rewritten from scratch for
 Forever. The original reads the combat log, which Forever closes to addons, so it shows nothing there. This
-version reads the `UNIT_COMBAT` event instead and is built only from what the game already ships: no libraries,
-no sound files, about 650 lines of Lua.
+version reads the `UNIT_COMBAT` event instead and is built only from what the game already ships: no libraries
+and no sound files. It aims to look and behave like the original wherever Forever allows it; the
+[comparison](#compared-with-the-original) lists what matches and what can't.
 
 It supports Forever only. For Retail, Anniversary and the other Classic clients, use the original.
 
 ## What it does
 
-- Shows each hit an enemy takes as a number on its nameplate, colored by damage school.
-- Makes critical hits bigger, with a short pop before they move.
-- Shows the spell's icon beside its damage, matched by timing (see below).
+- Shows each hit an enemy takes as a number on its nameplate, colored by damage school. Auto attacks are white.
+- Seven motion styles, with the original's paths: Fountain, Rise, Fall, Rainfall, Diagonal, Shake and Spiral.
+- Critical hits are bigger and, with **Crit pop**, slam in, recoil, bounce, pulse and shake before they move.
+  Slam size, shake and hold time are settings.
+- Shows the spell's icon beside its damage, left or right, at a size you choose, matched by timing (see below).
+- Shortens large numbers (1234 becomes 1.2k), also in combat, where the game's own formatter does it.
 - Shows Miss, Dodge, Parry, Block, Resist, Immune and the like, in your game's language.
-- Three motion styles: Fountain, Rise and Fall.
-- Optional: the damage you take (mid-screen), a critical hit sound and a kill sound.
+- Optional: the damage you take (mid-screen), a critical hit sound and a kill sound, from 23 of the game's own
+  sounds.
+- Fonts and sounds that other addons share through LibSharedMedia are offered too, if such an addon is loaded.
+- A **Test** button, and a page of the game's own settings that matter here: enemy nameplates and Blizzard's
+  floating damage and healing numbers.
 
 ## What Forever doesn't allow
 
@@ -31,8 +38,9 @@ consequences you should know before installing:
 
 The **Show damage on** setting narrows it down as far as the game allows:
 
-- **Enemies I'm fighting** (default): your target, your pet's target, and enemies you have threat on.
-- **Only my hits (best guess)**: among those enemies, only the hits that look like yours. See below.
+- **Only my hits (best guess)** (default): among the enemies you're fighting, only the hits that look like
+  yours. See below.
+- **Enemies I'm fighting**: your target, your pet's target, and enemies you have threat on.
 - **My target only**
 - **Every enemy nameplate**
 
@@ -119,8 +127,8 @@ Numbers appear on nameplates, so enemy nameplates have to be on.
 
 A hit doesn't say which spell it came from, but Forever does tell addons what you and your pet cast and when
 your melee swings. The addon lines those up with the hits that follow: a cast gives the next hit its icon,
-including Auto Shot and wand shots, and a melee swing gives the next hit the Attack icon. A hit with neither
-before it gets no icon.
+including Auto Shot and wand shots. A melee swing gives the next physical hit no icon and marks it as an auto
+attack, which is drawn in white, as the original did. A hit with neither before it gets no icon.
 
 That is right for most hits. It can put an icon on the wrong number when something with no cast of its own
 lands in between: a damage-over-time tick, your pet's melee, or another player's hit on the same enemy. Ticks
@@ -134,16 +142,38 @@ of damage-over-time spells themselves get no icon. If the guesses bother you, tu
 
 ## Settings
 
-`/bsct` opens the page under **Esc > Options > AddOns > BlizzSCT**. It uses the game's own settings panel.
+`/bsct` opens the page under **Esc > Options > AddOns > BlizzSCT**. It uses the game's own settings panel, with
+one page below it for each tab the original had: Appearance, Animation, Critical hits, Kill sound and Game
+settings.
 
 | Command | Does |
 | --- | --- |
 | `/bsct` | Opens the settings. |
-| `/bsct test` | Shows sample numbers on your target's nameplate, or mid-screen without a target. |
+| `/bsct test` | Five seconds of sample numbers on your target's nameplate, or mid-screen without a target. |
 | `/bsct debug` | Records the next 1200 combat events for a bug report. `/reload` afterwards to save them. |
 
-To see each hit only once, turn off **Blizzard's damage numbers** on the same page. That checkbox changes the
-game's own setting, so it stays as you left it if you remove the addon.
+To see each hit only once, turn off **Blizzard's damage numbers** under **Game settings**, or click **Avoid
+doubled numbers** there. Those change the game's own settings, so they stay as you left them if you remove the
+addon.
+
+## Compared with the original
+
+| The original (1.4) | Here |
+| --- | --- |
+| Only your damage and your pet's | **Only my hits**, the default. It is a guess (above); **Show damage on** has the other choices. |
+| Seven animation styles, duration, spread, offsets | The same, with the same paths. Fountain, Rise and Fall also keep numbers that land together apart. |
+| Crit pop: slam, recoil, bounce, pulse, shake; slam size, shake, hold | The same |
+| Spell icon left or right, icon size | The same; the icon is part of the text. Which spell is a guess (above). |
+| White auto attacks, school colors | The same. A physical hit is white when one of your swings explains it. |
+| Shorten large numbers (1.2k) | The same out of combat. In combat the game formats the number: 1.2K. |
+| Fonts from LibSharedMedia | Five built in, plus LibSharedMedia's if another addon loaded it |
+| About 100 bundled sound files, 32 game sounds | The game sounds, plus LibSharedMedia's. No files are bundled. |
+| Test button, Setup CVars, nameplate and Blizzard text toggles, nameplate warning | The same |
+| Six tabs in an Ace3 window | Six pages in the game's own settings panel |
+| Minimum damage | Not possible: the amount is hidden from addons in combat |
+| Pet damage toggle and pet color | Not possible: a hit doesn't say it was the pet's |
+| A killing blow's number follows the screen when the nameplate goes | It finishes where the nameplate was; the game won't say where that is on screen |
+| Switches to Blizzard's text in raids and dungeons | Not needed: `UNIT_COMBAT` works everywhere |
 
 ## Security
 
@@ -155,9 +185,13 @@ The addon runs inside the game's Lua sandbox, so it can't touch files, the netwo
 - **Untrusted input:** that settings file and what you type after `/bsct`. Every saved value is checked on
   login against a fixed type, range or list of choices, and anything else is replaced with the default. Slash
   input is matched against two fixed words and is never run as code.
-- **Game settings it can change:** two. Blizzard's floating damage numbers, only when you click its checkbox. And
-  whether the game sends combat log lines while the Combat Log tab is hidden, which it switches on while
-  **Only my hits** is selected and during a `/bsct debug` recording.
+- **Game settings it can change:** Blizzard's floating damage and healing numbers (and their pet and periodic
+  variants) and enemy nameplates, only when you click their checkboxes or **Avoid doubled numbers** on the Game
+  settings page. And whether the game sends combat log lines while the Combat Log tab is hidden, which it
+  switches on while **Only my hits** is selected and during a `/bsct debug` recording.
+- **Other addons' media:** if LibSharedMedia is loaded, its font and sound names are listed and the one you pick
+  is saved by name. A saved name is length-checked and may not contain escape codes; a name nothing registers
+  falls back to the game's font, or plays nothing.
 - **Protected frames:** it only anchors its own text to a nameplate. It never moves, hides or reads Blizzard's
   frames, and does nothing that needs to be out of combat.
 - **Nothing to configure:** no accounts, keys or credentials.
@@ -165,7 +199,9 @@ The addon runs inside the game's Lua sandbox, so it can't touch files, the netwo
 Found a security problem? Please report it privately through the repository's **Security** tab instead of a
 public issue.
 
-#If numbers or icons are missing, doubled or wrong on your client:
+## Reporting a problem
+
+If numbers or icons are missing, doubled or wrong on your client:
 
 1. Type `/bsct debug` and fight for a minute.
 2. Type `/reload`.
@@ -174,9 +210,6 @@ public issue.
 
 The recording holds combat events only: unit tokens such as `nameplate3`, spell names and timings. It has no
 character or account names.
-
-he
-lines it printed.
 
 ## Credits
 

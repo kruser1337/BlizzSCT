@@ -10,14 +10,16 @@ local addonName, ns = ...
 
 local issecretvalue = issecretvalue
 local UnitIsUnit, UnitThreatSituation, UnitExists = UnitIsUnit, UnitThreatSituation, UnitExists
-local PlaySound, GetTime = PlaySound, GetTime
+local GetTime = GetTime
 
 ns.look = 0 -- counts changes to the font settings; Display.lua sets a number's font again when it differs
 
 local db -- ns.db, once the saved variables are loaded
 local baseR, baseG, baseB = 1, 1, 0 -- the Color setting
+local sources = false -- Icons.lua is matching casts and swings to hits, for the icons or for white auto attacks
 local plates = {} -- nameplate unit token -> the frame to anchor numbers to, for attackable units only
 
+local PHYSICAL = 1
 local SCHOOL_COLORS = { -- by school mask; physical (1) and mixed schools use the Color setting
     [2] = { 1, 0.9, 0.5 }, -- Holy
     [4] = { 1, 0.5, 0 }, -- Fire
@@ -158,7 +160,7 @@ local function OnUnitCombat(unit, action, flag, amount, school)
         if scope == "mine" and not issecretvalue(action) and action == "HEAL" and InGroup(unit) then
             ns.MineHealed()
         elseif scope == "mine" and unit == "player" and not issecretvalue(action)
-            and (action == "WOUND" or action == "BLOCK") and not issecretvalue(school) and school == 1 then
+            and (action == "WOUND" or action == "BLOCK") and not issecretvalue(school) and school == PHYSICAL then
             Struck()
         end
         if unit ~= "player" or not db.showIncoming then
@@ -181,49 +183,56 @@ local function OnUnitCombat(unit, action, flag, amount, school)
     Draw(unit, anchor, hit, action, flag, amount, school)
 end
 
--- Draws a hit or a miss that passed the Show damage on setting.
-function Draw(unit, anchor, hit, action, flag, amount, school)
-    local scope = db.scope
-    -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
-    local icon
-    if anchor and db.icons and (scope ~= "all" or Fighting(unit)) then
-        icon = ns.TakeIcon(unit, school)
-        if ns.log then
-            ns.log("  icon", unit, icon)
-        end
-    end
+local lastCrit, lastKill = 0, 0
 
-    if hit then
-        local crit = not issecretvalue(flag) and flag == "CRITICAL"
-        if not issecretvalue(amount) then
-            if not amount or amount <= 0 then
-                return
-            end
-        end
-        if not anchor then
-            ns.ShowNumber(nil, amount, 1, 0.2, 0.2, crit)
-            return
-        end
-        local color = db.schoolColors and not issecretvalue(school) and SCHOOL_COLORS[school]
-        if color then
-            ns.ShowNumber(anchor, amount, color[1], color[2], color[3], crit, icon)
-        else
-            ns.ShowNumber(anchor, amount, baseR, baseG, baseB, crit, icon)
-        end
-        if crit and db.critSound ~= 0 then
-            PlaySound(db.critSound, "SFX")
-        end
-    elseif db.showMisses then
-        ns.Show(anchor, MISSES[action], 1, 1, 1)
+local function CritSound()
+    local now = GetTime()
+    if db.critSound ~= "off" and now - lastCrit >= 0.08 then -- one sound for crits that land together
+        lastCrit = now
+        ns.PlaySound(db.critSound)
     end
 end
 
-local lastKill = 0
+-- Draws a hit or a miss that passed the Show damage on setting.
+function Draw(unit, anchor, hit, action, flag, amount, school)
+    -- Every hit and miss on an enemy you're fighting takes its source, shown or not, to keep the rest in step.
+    local source
+    if anchor and sources and (db.scope ~= "all" or Fighting(unit)) then
+        source = ns.TakeIcon(unit, school)
+        if ns.log then
+            ns.log("  icon", unit, source)
+        end
+    end
+    if not hit then
+        if db.showMisses then
+            ns.Show(anchor, MISSES[action], baseR, baseG, baseB)
+        end
+        return
+    elseif not issecretvalue(amount) and (not amount or amount <= 0) then
+        return
+    end
+
+    local r, g, b = baseR, baseG, baseB
+    if db.schoolColors and not issecretvalue(school) then
+        local color = SCHOOL_COLORS[school]
+        if color then
+            r, g, b = color[1], color[2], color[3]
+        elseif school == PHYSICAL and source == false then
+            r, g, b = 1, 1, 1 -- an auto attack, white as in the game's own combat text
+        end
+    end
+    local crit = not issecretvalue(flag) and flag == "CRITICAL"
+    ns.ShowNumber(anchor, amount, r, g, b, crit, db.icons and source or nil)
+    if crit and anchor then
+        CritSound()
+    end
+end
+
 local function OnPartyKill() -- fires for kills by you and your group; who it was isn't looked at
     local now = GetTime()
-    if now - lastKill > 0.2 then -- one sound for a pack dying at once
+    if now - lastKill >= 0.1 then -- one sound for a pack dying at once
         lastKill = now
-        PlaySound(db.killSound, "SFX")
+        ns.PlaySound(db.killSound)
     end
 end
 
@@ -244,39 +253,63 @@ frame:SetScript("OnEvent", function(_, event, ...)
     handlers[event](...)
 end)
 
+local function Listen(event, wanted)
+    if wanted then
+        frame:RegisterEvent(event)
+    else
+        frame:UnregisterEvent(event)
+    end
+end
+
 -- Called after any setting changes. Only listens for what the settings need, so a disabled addon costs nothing.
 function ns.Apply()
     ns.look = ns.look + 1
     baseR, baseG, baseB = CreateColorFromHexString(db.color):GetRGB()
-    ns.ApplyIcons(db.enabled and db.icons)
+    sources = db.enabled and (db.icons or db.schoolColors)
+    ns.ApplyIcons(sources)
     ns.ApplyMine(db.enabled and db.scope == "mine")
-    for event, wanted in pairs({ UNIT_COMBAT = db.enabled, PARTY_KILL = db.enabled and db.killSound ~= 0 }) do
-        if wanted then
-            frame:RegisterEvent(event)
-        else
-            frame:UnregisterEvent(event)
-        end
-    end
+    Listen("UNIT_COMBAT", db.enabled)
+    Listen("PARTY_KILL", db.enabled and db.killSound ~= "off")
 end
 
--- /bsct test: a few sample numbers on your target's nameplate, or mid-screen without one.
-local function Test()
-    local plate = UnitExists("target") and C_NamePlate.GetNamePlateForUnit("target")
-    local anchor = plate and (plate.UnitFrame or plate) or nil
-    local samples = { { 124 }, { 87, 4 }, { 412, 1, true }, { MISSES.DODGE }, { 63, 16 }, { 655, 32, true } }
-    local icon = db.icons and C_Spell.GetSpellTexture(133) or nil -- Fireball, on the numbers with a school
-    for i, sample in ipairs(samples) do
-        C_Timer.After((i - 1) * 0.3, function()
-            local color = db.schoolColors and SCHOOL_COLORS[sample[2]]
-            if type(sample[1]) == "string" then
-                ns.Show(anchor, sample[1], 1, 1, 1)
-            elseif color then
-                ns.ShowNumber(anchor, sample[1], color[1], color[2], color[3], sample[3], icon)
-            else
-                ns.ShowNumber(anchor, sample[1], baseR, baseG, baseB, sample[3], sample[2] and icon)
-            end
-        end)
+-- The Test button and /bsct test: five seconds of sample numbers with the current settings, on your target's
+-- nameplate or mid-screen without one. A second call stops it.
+local SAMPLES = { -- { amount, school, critical }, the original's
+    { 1234, 1 }, { 8765, 4, true }, { 432, 16 }, { 15000, 32, true }, { 2100, 8 }, { 65432, 2, true }, { 999, 64 },
+    { 123456, 4, true }, { 1500000, 32, true },
+}
+local testing
+
+function ns.Test()
+    if testing then
+        testing:Cancel()
+        testing = nil
+        return
     end
+    local left = 15
+    local function Next()
+        left = left - 1
+        if left == 0 and testing then
+            testing:Cancel()
+            testing = nil
+        end
+        local plate = UnitExists("target") and C_NamePlate.GetNamePlateForUnit("target")
+        local sample = SAMPLES[math.random(#SAMPLES)]
+        local school, crit = sample[2], sample[3] or false
+        local color = db.schoolColors and SCHOOL_COLORS[school]
+        local r, g, b = baseR, baseG, baseB
+        if color then
+            r, g, b = color[1], color[2], color[3]
+        end
+        local icon = db.icons and school ~= PHYSICAL and C_Spell.GetSpellTexture(133) or nil -- Fireball
+        ns.ShowNumber(plate and (plate.UnitFrame or plate) or nil, math.max(50, sample[1] + math.random(-300, 300)),
+            r, g, b, crit, icon)
+        if crit then
+            CritSound()
+        end
+    end
+    testing = C_Timer.NewTicker(5 / 15, Next, 14)
+    Next()
 end
 
 -- /bsct debug: records what the client delivers for the next 1200 events (hits, casts, swings, and what the
@@ -371,16 +404,22 @@ handlers.ADDON_LOADED = function(name)
     frame:UnregisterEvent("ADDON_LOADED")
     ns.LoadSettings()
     db = ns.db
-    ns.RegisterSettings()
     ns.Apply()
     frame:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     frame:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
+    ns.RegisterSettings() -- last, so the numbers work even if the game's settings panel has changed
+    C_Timer.After(3, function()
+        if db.enabled and C_CVar.GetCVar("nameplateShowEnemies") == "0" then
+            print("BlizzSCT: enemy nameplates are off, and the numbers are drawn on them. Turn them on under "
+                .. "/bsct > Game settings.")
+        end
+    end)
 
     SLASH_BLIZZSCT1, SLASH_BLIZZSCT2 = "/bsct", "/blizzsct"
     SlashCmdList.BLIZZSCT = function(msg)
         msg = msg:lower():match("^%s*(%S*)") -- one word; anything unknown opens the settings
         if msg == "test" then
-            Test()
+            ns.Test()
         elseif msg == "debug" then
             Debug()
         else
