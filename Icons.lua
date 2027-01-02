@@ -35,14 +35,35 @@ local lastIcon, lastUnit, lastTime, lastMelee = nil, nil, 0, false -- the source
 
 local ATTACK = 6603 -- the spell behind melee auto attack
 local attackIcon
+local CROWDED = 16 -- entries used up at the front of the queue before the rest is moved back to the start
 
 local function Clear()
     head, tail, channel, lastIcon = 1, 0, nil, nil
 end
 
+-- Drops the sources whose time is up. Casts come without hits too (crafting, mounting up, buffs with no
+-- target), so this also runs when a source is added, or the queue would grow until the next fight.
+local function Expire(now)
+    while head <= tail and expires[head] < now do
+        head = head + 1
+    end
+    if head > tail then
+        head, tail = 1, 0
+    elseif head > CROWDED then
+        local count = 0
+        for i = head, tail do
+            count = count + 1
+            icons[count], expires[count], melee[count] = icons[i], expires[i], melee[i]
+        end
+        head, tail = 1, count
+    end
+end
+
 local function Push(icon, wait)
+    local now = GetTime()
+    Expire(now)
     tail = tail + 1
-    icons[tail], expires[tail], melee[tail] = icon, GetTime() + wait, wait == MELEE_WAIT
+    icons[tail], expires[tail], melee[tail] = icon, now + wait, wait == MELEE_WAIT
 end
 
 local function Spell(spellID)
@@ -71,9 +92,7 @@ ns.SpellSource = Spell -- Mine.lua reads the same casts
 -- The icon for a hit of `school` on `unit`, or nil. The school can be a secret or missing; then any source fits.
 function ns.TakeIcon(unit, school)
     local now = GetTime()
-    while head <= tail and expires[head] < now do
-        head = head + 1
-    end
+    Expire(now)
     local at = head -- the oldest source that fits this hit
     if school and not issecretvalue(school) and school ~= PHYSICAL then
         while at <= tail and (not icons[at] or icons[at] == ECHO or expires[at] < now) do

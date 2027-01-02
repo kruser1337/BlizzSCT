@@ -113,6 +113,7 @@ local class = ONE_WEAPON -- paladins, and until the class is known
 local SHOOTING = 3 -- seconds after a ranged swing that the player still counts as shooting
 local KEEP_LINES = 2 -- seconds between checks that the game still sends lines
 local LONG_AGO = -1000
+local CROWDED = 32 -- entries used up at the front of a queue before the rest is moved back to its start
 
 local made, expires, casts, isMissile = {}, {}, {}, {} -- the waiting credits, oldest at head; casts holds the
 local head, tail = 1, 0 -- spell ID of a cast and false for a swing
@@ -174,20 +175,38 @@ local function Same(unit, other)
     return not issecretvalue(same) and same
 end
 
-local function Push(wait, spellID, missile)
-    tail = tail + 1
-    made[tail], expires[tail], casts[tail], isMissile[tail] = GetTime(), GetTime() + wait, spellID, missile
-end
-
--- Takes the oldest waiting credit; `only` narrows it to "cast" or "swing". A swing that only just started isn't
--- waiting yet: its hit can't have landed. Returns when the credit was made and whether it was a missile's, or nil.
-local function Take(now, only)
+-- Drops the credits whose time is up. Casts come without hits too (crafting, mounting up), so this also runs
+-- when a credit is added, or the queue would grow until the next fight.
+local function Expire(now)
     while head <= tail and expires[head] < now do
         if casts[head] and made[head] > unanswered then
             unanswered, unansweredSpell = made[head], casts[head] -- nothing landed in time; a tick may follow
         end
         head = head + 1
     end
+    if head > tail then
+        head, tail = 1, 0
+    elseif head > CROWDED then
+        local count = 0
+        for i = head, tail do
+            count = count + 1
+            made[count], expires[count], casts[count], isMissile[count] = made[i], expires[i], casts[i], isMissile[i]
+        end
+        head, tail = 1, count
+    end
+end
+
+local function Push(wait, spellID, missile)
+    local now = GetTime()
+    Expire(now)
+    tail = tail + 1
+    made[tail], expires[tail], casts[tail], isMissile[tail] = now, now + wait, spellID, missile
+end
+
+-- Takes the oldest waiting credit; `only` narrows it to "cast" or "swing". A swing that only just started isn't
+-- waiting yet: its hit can't have landed. Returns when the credit was made and whether it was a missile's, or nil.
+local function Take(now, only)
+    Expire(now)
     local at = head
     while at <= tail and (expires[at] < now or only == "swing" and casts[at]
         or not casts[at] and (only == "cast" or now - made[at] < class.from)) do
@@ -201,10 +220,27 @@ local function Take(now, only)
         made[i], expires[i], casts[i], isMissile[i] = made[i + 1], expires[i + 1], casts[i + 1], isMissile[i + 1]
     end
     tail = tail - 1
-    if head > tail then
-        head, tail = 1, 0
-    end
     return when, missile
+end
+
+-- Drops the lines that have waited longer than any hit would take. Lines come without hits too (a healer's
+-- heals on others, buffs, mana gained), so this also runs when a line arrives, or the list would grow for as long
+-- as nothing is hit.
+local function ExpireLines(now)
+    while firstLine <= lastLine and now - lines[firstLine] > class.wait do
+        firstLine = firstLine + 1
+    end
+    if firstLine > lastLine then
+        firstLine, lastLine = 1, 0
+    elseif firstLine > CROWDED then
+        local count = 0
+        for i = firstLine, lastLine do
+            count = count + 1
+            lines[count], spare[count], after[count] = lines[i], spare[i], after[i]
+            follows[count], ticking[count] = follows[i], ticking[i]
+        end
+        firstLine, lastLine = 1, count
+    end
 end
 
 -- Takes the oldest combat log line whose age is between `youngest` and `oldest`. With `kind` "swing", only a
@@ -215,11 +251,8 @@ end
 local casting = false -- the hit being decided has a cast of the player's or the pet's waiting for it
 
 local function TakeLine(now, youngest, oldest, kind, test)
-    while firstLine <= lastLine and now - lines[firstLine] > class.wait do
-        firstLine = firstLine + 1
-    end
+    ExpireLines(now)
     if firstLine > lastLine then
-        firstLine, lastLine = 1, 0 -- start over, or the list would grow for as long as the session lasts
         return nil
     end
     local behind = kind == "swing" and class.procs and PROC_GAP or SAME_FRAME
@@ -630,6 +663,7 @@ frame:SetScript("OnEvent", function(_, event, arg1, arg2, spellID, arg4, order)
             if healsDue > 0 and healAt == GetTime() then
                 healsDue = healsDue - 1 -- the line of a heal that was reported just before it
             elseif not white then
+                ExpireLines(GetTime())
                 lastLine = lastLine + 1
                 lines[lastLine], spare[lastLine], after[lastLine] = GetTime(), false, asked
                 follows[lastLine], ticking[lastLine] = false, false
