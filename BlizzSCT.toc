@@ -2,7 +2,7 @@
 ## Title: BlizzSCT
 ## Notes: Floating damage numbers on enemy nameplates, for WoW Forever. Settings: /bsct
 ## Author: Vast-Studios, kruser1337
-## Version: 2.2.0
+## Version: 2.3.0
 ## OptionalDeps: LibSharedMedia-3.0
 ## SavedVariables: BlizzSCTDB, BlizzSCTDebug
 ## IconTexture: Interface\AddOns\BlizzSCT\Textures\Logo

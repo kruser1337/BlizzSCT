@@ -1,15 +1,27 @@
 # Changelog
 
-## Unreleased
+## 2.3.0
 
 Brings back what the original BlizzSCT did, wherever Forever allows it. The README has a comparison.
 
 ### Added
 
+- **Only my hits (best guess)**, a new choice for **Show damage on**. Forever doesn't tell addons who dealt a
+  hit, so in a group other players' damage on your enemies showed too. This choice pairs each hit with a line of
+  the game's own combat log: with the Combat Log filter on **My actions**, a hit with a line is yours. Without
+  lines it falls back to the timing of your casts and swings. It can still let a group member's hit through and
+  can hide one of yours; the README says when. While it is selected the addon keeps the game sending combat log
+  lines when the Combat Log tab is hidden. Hits it hides don't take a spell icon, so your own hits keep theirs.
+  A few rules depend on your class and are chosen at login: late swings, Windfury, casters' weapon hits. A
+  hit takes the line beside it (a direct hit's comes just before, a tick's just after), so a hit with no line
+  yet is drawn one frame later. A damage shield's hit (Retribution Aura, Thorns) has no line; it is shown when
+  the blow it answers lands, once the shield has proven itself over a few blows. Checked against recorded
+  fights of every class; the README has the numbers.
 - The **Rainfall**, **Diagonal**, **Shake** and **Spiral** styles, and the original's paths and fades for
   Fountain, Rise and Fall. Duration goes up to 4 s and spread to 300%.
 - **Crit pop**: a critical hit slams in, recoils, bounces, pulses twice and shakes, and holds before it moves.
-  **Slam size**, **Shake** and **Hold** are settings.
+  **Slam size**, **Shake** and **Hold** are settings. The hold takes at most 85% of **Duration**, so the number
+  always has time to move and fade.
 - **Shorten large numbers**. In combat, where addons can't read the amount, the game's own formatter does it.
 - **Icon size** and **Icon position** (right of the number by default, as in the original).
 - Auto attacks are white when **Color by damage school** is on, and have no icon.
@@ -29,30 +41,13 @@ Brings back what the original BlizzSCT did, wherever Forever allows it. The READ
   settings keep their values; a saved sound is carried over.
 - `/bsct test` runs for five seconds with random samples; typing it again stops it.
 - Numbers are moved, scaled and faded by one loop per frame; the animation groups are gone.
+- `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line, and notes
+  your class and level.
 
 ### Fixed
 
 - The lists of waiting casts, swings and combat log lines only shrank when a hit arrived, so they grew for as
   long as you cast, crafted or healed without hitting anything. They are trimmed as they are added to.
-
-### Added earlier
-
-- **Only my hits (best guess)**, a new choice for **Show damage on**. Forever doesn't tell addons who dealt a
-  hit, so in a group other players' damage on your enemies showed too. This choice pairs each hit with a line of
-  the game's own combat log: with the Combat Log filter on **My actions**, a hit with a line is yours. Without
-  lines it falls back to the timing of your casts and swings. It can still let a group member's hit through and
-  can hide one of yours; the README says when. While it is selected the addon keeps the game sending combat log
-  lines when the Combat Log tab is hidden. Hits it hides don't take a spell icon, so your own hits keep theirs.
-  A few rules depend on your class and are chosen at login: late swings, Windfury, casters' weapon hits. A
-  hit takes the line beside it (a direct hit's comes just before, a tick's just after), so a hit with no line
-  yet is drawn one frame later. A damage shield's hit (Retribution Aura, Thorns) has no line; it is shown when
-  the blow it answers lands, once the shield has proven itself over a few blows. Checked against recorded
-  fights of every class; the README has the numbers.
-
-### Changed
-
-- `/bsct debug` records 1200 lines instead of 600, including when the game writes a combat log line, and notes
-  your class and level.
 
 ## 2.2.0
 
