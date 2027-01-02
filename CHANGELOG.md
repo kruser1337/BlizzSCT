@@ -2,7 +2,40 @@
 
 ## Unreleased
 
+Brings back what the original BlizzSCT did, wherever Forever allows it. The README has a comparison.
+
 ### Added
+
+- The **Rainfall**, **Diagonal**, **Shake** and **Spiral** styles, and the original's paths and fades for
+  Fountain, Rise and Fall. Duration goes up to 4 s and spread to 300%.
+- **Crit pop**: a critical hit slams in, recoils, bounces, pulses twice and shakes, and holds before it moves.
+  **Slam size**, **Shake** and **Hold** are settings.
+- **Shorten large numbers**. In combat, where addons can't read the amount, the game's own formatter does it.
+- **Icon size** and **Icon position** (right of the number by default, as in the original).
+- Auto attacks are white when **Color by damage school** is on, and have no icon.
+- 23 of the game's sounds for critical hits and kills instead of 6, and the fonts and sounds of
+  LibSharedMedia if another addon has loaded it.
+- A **Test** button, and a **Game settings** page: enemy nameplates, Blizzard's damage and healing numbers, and
+  **Avoid doubled numbers**, which sets all three. A chat line at login if enemy nameplates are off.
+- The settings are spread over six pages, one for each tab the original had.
+
+### Changed
+
+- **Only my hits** is the default for **Show damage on**, since the original showed only your own damage. A
+  saved choice is kept.
+- Misses use the **Color** setting instead of white, and the damage you take is colored by school instead of
+  red, both as in the original.
+- The critical hit sound is on by default (Heavy weapon crit), and critical hits are 140% by default. Saved
+  settings keep their values; a saved sound is carried over.
+- `/bsct test` runs for five seconds with random samples; typing it again stops it.
+- Numbers are moved, scaled and faded by one loop per frame; the animation groups are gone.
+
+### Fixed
+
+- The lists of waiting casts, swings and combat log lines only shrank when a hit arrived, so they grew for as
+  long as you cast, crafted or healed without hitting anything. They are trimmed as they are added to.
+
+### Added earlier
 
 - **Only my hits (best guess)**, a new choice for **Show damage on**. Forever doesn't tell addons who dealt a
   hit, so in a group other players' damage on your enemies showed too. This choice pairs each hit with a line of
